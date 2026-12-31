@@ -1,0 +1,71 @@
+name: Sync rootless APT mirror
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+  push:
+    branches: [main]
+    paths: ['sync.py', 'sources.json', '.github/workflows/sync.yml']
+permissions:
+  contents: read
+concurrency:
+  group: apt-mirror-deployment
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate and verify package index
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 sync.py
+          python3 -c 'import json; print("manifest="+json.dumps(json.load(open("site/manifest.json")),separators=(",",":")))' >> "$GITHUB_OUTPUT"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: sync
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy validated repository
+        id: deployment
+        uses: actions/deploy-pages@v4
+  record:
+    needs: [sync, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record successful deployments and monthly health
+        env:
+          MANIFEST: ${{ needs.sync.outputs.manifest }}
+        run: |
+          python3 - <<'PY'
+          import json,os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          state = {"month":datetime.now(timezone.utc).strftime("%Y-%m"), "packages":json.loads(os.environ["MANIFEST"])}
+          Path("sync-state.json").write_text(json.dumps(state, indent=2)+"\n")
+          PY
+          git add sync-state.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Record successful APT mirror sync'
+          git push
