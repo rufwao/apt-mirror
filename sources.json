@@ -10,6 +10,14 @@
       "architecture": "iphoneos-arm64",
       "license": "GPL-3.0",
       "repair_known_youmod_metadata": true
+    },
+    {
+      "type": "github-release",
+      "name": "EeveeSpotify Reincarnated",
+      "source_repo": "SideloadLabs/EeveeSpotifyReincarnated",
+      "package": "com.eevee.spotify",
+      "architecture": "iphoneos-arm64",
+      "license": "GPL-3.0"
     }
   ]
 }

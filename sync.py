@@ -42,19 +42,11 @@ def records(data):
 def control_text(deb):
     return subprocess.check_output(["dpkg-deb", "-f", str(deb)])
 
-def repair(src, dest, expected, allowed):
-    original = control_text(src)
-    text = original.decode()
-    old = text
-    if allowed:
-        text, n = re.subn(r"(?m)^(Depends: [^\n]*?firmware \(>= 15\.0\))(?=X-YouMod-Product-Version: [^\n]+$)", r"\1\n", text)
-    else: n = 0
-    if not n:
+def rewrite_control(src, dest, text):
+    original_text=control_text(src).decode()
+    if text.rstrip()==original_text.rstrip():
         dest.write_bytes(src.read_bytes())
         return False
-    if n != 1: raise ValueError("unexpected number of metadata repairs")
-    text, n = re.subn(r"(?m)^Version: "+re.escape(expected["Version"])+r"$", "Version: "+expected["Version"]+"+mirror1", text)
-    if n != 1: raise ValueError("original version mismatch")
     members = subprocess.check_output(["ar", "t", str(src)], text=True).splitlines()
     if len(members) != 3 or members[0] != "debian-binary" or not members[1].startswith("control.tar.") or not members[2].startswith("data.tar."):
         raise ValueError("unknown/signed archive layout; refusing metadata repair")
@@ -72,7 +64,7 @@ def repair(src, dest, expected, allowed):
             for member in t:
                 payload = t.extractfile(member).read() if member.isfile() else None
                 if member.name.lstrip("./") == "control" and member.isfile():
-                    if payload.decode().strip() != old.strip(): raise ValueError("control mismatch")
+                    if payload.decode().strip() != original_text.strip(): raise ValueError("control mismatch")
                     payload = (text.rstrip()+"\n").encode()
                     member.size = len(payload)
                     count += 1
@@ -82,7 +74,7 @@ def repair(src, dest, expected, allowed):
         subprocess.run(["ar", "rcD", str(dest.resolve()), *members], cwd=work, check=True)
         after = subprocess.check_output(["ar", "p", str(dest), members[2]])
         if after != (work/members[2]).read_bytes(): raise ValueError("data archive changed")
-    print("Repaired only control metadata; data archive byte-for-byte unchanged.")
+    print("Modified only control metadata; data archive byte-for-byte unchanged.")
     return True
 
 def source_info(config, override):
@@ -99,45 +91,96 @@ def source_info(config, override):
     if not SHA.fullmatch(deploy) or not SHA.fullmatch(src): raise ValueError("invalid commit id")
     return deploy,src
 
-def sync(config, out, override=None):
-    deploy, src = source_info(config, override)
+def release_info(config, fixture=None):
+    repo=config["source_repo"]
+    if fixture:
+        release=fixture["release"]; src=fixture["source_commit"]
+    else:
+        release=json.loads(read_url(f"https://api.github.com/repos/{repo}/releases/latest",api=True))
+        tag=release["tag_name"]
+        if not re.fullmatch(r"v?[0-9]+(?:\.[0-9]+){1,4}",tag): raise ValueError("unrecognized stable tag")
+        j=json.loads(read_url(f"https://api.github.com/repos/{repo}/commits/{tag}",api=True))
+        src=j["sha"]
+    tag=release["tag_name"]
+    if release.get("draft") or release.get("prerelease") or not SHA.fullmatch(src) or not re.fullmatch(r"v?[0-9]+(?:\.[0-9]+){1,4}",tag):
+        raise ValueError("unverified source release")
+    ver=tag.lstrip("v")
+    name=f"{config['package']}_{ver}_{config['architecture']}.deb"
+    matches=[a for a in release.get("assets",[]) if a.get("name")==name]
+    if len(matches)!=1: raise ValueError("missing or ambiguous release DEB")
+    asset=matches[0]
+    url=f"https://github.com/{repo}/releases/download/{tag}/{name}"
+    if asset.get("browser_download_url")!=url or not re.fullmatch(r"sha256:[0-9a-f]{64}",asset.get("digest") or ""):
+        raise ValueError("upstream release digest/URL unavailable")
+    return src, tag, {"Package":config["package"],"Architecture":config["architecture"],"Version":ver,
+                     "SHA256":asset["digest"].split(":",1)[1],"Size":asset["size"],"url":url}
+
+def sync(config, out, override=None, fixture=None):
     package=config["package"]; arch=config["architecture"]
-    if not PKG.fullmatch(package) or arch != "iphoneos-arm64": raise ValueError("unexpected package or architecture")
-    rows=list(records(raw(config["deployment_repo"],deploy,"Packages")))
-    matches=[x for x in rows if x.get("Package")==package and x.get("Architecture")==arch]
-    if len(matches)!=1: raise ValueError("missing or ambiguous expected rootless package")
-    entry=matches[0]
-    v=entry["Version"]; path=entry["Filename"]
-    if not VER.fullmatch(v) or not re.fullmatch(r"debs/[A-Za-z0-9_.+~-]+\.deb",path): raise ValueError("invalid upstream version or path")
-    expected_sha=entry["SHA256"]
-    data=raw(config["deployment_repo"],deploy,path)
+    if not PKG.fullmatch(package) or arch!="iphoneos-arm64": raise ValueError("unexpected package or architecture")
+    mode=config["type"]
+    if mode=="github-flat-repo":
+        deploy, src=source_info(config,override)
+        rows=list(records(raw(config["deployment_repo"],deploy,"Packages")))
+        matches=[x for x in rows if x.get("Package")==package and x.get("Architecture")==arch]
+        if len(matches)!=1: raise ValueError("missing or ambiguous expected rootless package")
+        entry=matches[0]
+        path=entry["Filename"]
+        if not re.fullmatch(r"debs/[A-Za-z0-9_.+~-]+\.deb",path): raise ValueError("invalid upstream path")
+        data=raw(config["deployment_repo"],deploy,path)
+    elif mode=="github-release":
+        src,deploy,entry=release_info(config,fixture)
+        data=read_url(entry["url"])
+    else: raise ValueError("unsupported source adapter")
+    v=entry["Version"]; expected_sha=entry["SHA256"]
+    if not VER.fullmatch(v) or not re.fullmatch(r"[0-9a-f]{64}",expected_sha): raise ValueError("invalid upstream version/digest")
     if len(data)!=int(entry["Size"]) or digest(data)!=expected_sha: raise ValueError("upstream checksum/size mismatch")
     license_data=raw(config["source_repo"],src,"LICENSE")
     if config["license"]!="GPL-3.0" or b"GNU GENERAL PUBLIC LICENSE" not in license_data or b"Version 3" not in license_data:
         raise ValueError("expected upstream license could not be verified")
     with tempfile.TemporaryDirectory() as td:
         original=Path(td)/"original.deb"; original.write_bytes(data)
-        ctl=list(records(control_text(original)))[0]
+        original_text=control_text(original).decode()
+        ctl=list(records(original_text.encode()))[0]
         for key in ("Package","Architecture","Version"):
             if ctl[key]!=entry[key]: raise ValueError("control and package index mismatch: "+key)
+        text=original_text
+        product=v
+        expected_version=v
+        if config.get("repair_known_youmod_metadata",False):
+            text,n=re.subn(r"(?m)^(Depends: [^\n]*?firmware \(>= 15\.0\))(?=X-YouMod-Product-Version: [^\n]+$)",r"\1\n",text)
+            if n not in (0,1): raise ValueError("unexpected dependency repair count")
+            source_control=list(records(raw(config["source_repo"],src,"control")))[0]
+            product=source_control["Version"]
+            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,4}",product): raise ValueError("unknown YouMod product version format")
+            m=re.fullmatch(r"(\d{4})\.(\d{2})\.(\d{2})-(\d+)",v)
+            if not m: raise ValueError("unknown YouMod build number format")
+            expected_version=f"1:{product}+{m[1]}{m[2]}{m[3]}.{m[4]}"
+            text,n=re.subn(r"(?m)^Version: "+re.escape(v)+r"$","Version: "+expected_version,text)
+            if n!=1: raise ValueError("original version mismatch")
+            text,n=re.subn(r"(?m)^Name: YouMod$","Name: YouMod "+product,text)
+            if n!=1: raise ValueError("original display name mismatch")
+            # APT epoch makes product-first versions newer than the old numeric date.
+            subprocess.run(["dpkg","--compare-versions",expected_version,"gt",v+"+mirror1"],check=True)
         candidate=Path(td)/"candidate.deb"
-        repaired=repair(original,candidate,entry,config.get("repair_known_youmod_metadata",False))
+        repaired=rewrite_control(original,candidate,text)
         c=list(records(control_text(candidate)))[0]
-        if c["Package"]!=package or c["Architecture"]!=arch or c["Version"]!=(v+"+mirror1" if repaired else v):
+        if c["Package"]!=package or c["Architecture"]!=arch or c["Version"]!=expected_version:
             raise ValueError("unexpected published control metadata")
         if "X-YouMod-Product-Version:" in c.get("Depends",""): raise ValueError("malformed Depends")
-        target=out/"debs"/f"{package}_{c['Version']}_{arch}.deb"
+        target=out/"debs"/f"{package}_{c['Version'].replace(':','_')}_{arch}.deb"
         target.parent.mkdir(exist_ok=True)
         target.write_bytes(candidate.read_bytes())
         license_name=f"{package}-LICENSE.txt"
         (out/license_name).write_bytes(license_data)
         return {"name":config["name"],"package":package,"architecture":arch,
-                "upstream_version":v,"version":c["Version"],"source_repo":config["source_repo"],
+                "upstream_version":v,"product_version":product,"version":c["Version"],"source_repo":config["source_repo"],
                 "source_commit":src,"deployment_commit":deploy,"original_sha256":expected_sha,
                 "published_sha256":digest(target.read_bytes()),"file":str(target.relative_to(out)),
                 "metadata_repaired":repaired,"license_file":license_name,
                 "source_url":f"https://github.com/{config['source_repo']}/tree/{src}",
                 "source_archive":f"https://github.com/{config['source_repo']}/archive/{src}.tar.gz"}
+
 
 def index(out, manifest):
     packages=subprocess.check_output(["dpkg-scanpackages","--multiversion","debs","/dev/null"],cwd=out)
@@ -165,7 +208,7 @@ def index(out, manifest):
             "<p>Unofficial mirror; not affiliated with the original authors. Copy this page's URL into Sileo. Rootless only.</p>"]
     for m in manifest:
         markup.append(f"<h2>{html.escape(m['name'])} {html.escape(m['version'])}</h2><p><a href='{html.escape(m['file'])}'>DEB</a> | <a href='{html.escape(m['source_url'])}'>Exact upstream source commit</a> | <a href='{html.escape(m['source_archive'])}'>Source archive</a> | <a href='{html.escape(m['license_file'])}'>GPL license</a></p>")
-        if m["metadata_repaired"]: markup.append("<p>Metadata-only modification: split malformed Depends field and tagged the package version; original data archive unchanged.</p>")
+        if m["metadata_repaired"]: markup.append("<p>Metadata-only modification: repaired malformed dependency metadata when needed and set a product-first sortable version/name; original data archive unchanged.</p>")
     (out/"index.html").write_text("\n".join(markup)+"\n")
 
 def main():
@@ -173,6 +216,7 @@ def main():
     p.add_argument("--output",default="site")
     p.add_argument("--config",default="sources.json")
     p.add_argument("--test-pinned",nargs=2,metavar=("DEPLOY_SHA","SOURCE_SHA"),help="local verification only")
+    p.add_argument("--test-release-fixture", type=Path, help="local verification only")
     args=p.parse_args()
     out=Path(args.output).resolve()
     if out.exists(): raise SystemExit("output must be a new directory (prevents partial replacement)")
@@ -180,8 +224,14 @@ def main():
     cfg=json.loads(Path(args.config).read_text())
     manifest=[]
     for c in cfg["sources"]:
-        if c["type"]!="github-flat-repo": raise ValueError("unsupported source adapter")
-        manifest.append(sync(c,out,args.test_pinned))
+        fixture=json.loads(args.test_release_fixture.read_text()) if args.test_release_fixture and c["type"]=="github-release" else None
+        manifest.append(sync(c,out,args.test_pinned,fixture))
+    state=Path("sync-state.json")
+    if state.exists():
+        old={m["package"]:m["version"] for m in json.loads(state.read_text())["packages"]}
+        for m in manifest:
+            if m["package"] in old:
+                subprocess.run(["dpkg","--compare-versions",m["version"],"ge",old[m["package"]]],check=True)
     index(out,manifest)
     print(json.dumps(manifest,indent=2))
 if __name__=="__main__": main()
