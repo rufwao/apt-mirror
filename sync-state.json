@@ -1,0 +1,22 @@
+{
+  "month": "2026-12",
+  "packages": [
+    {
+      "name": "YouMod",
+      "package": "dev.water888.youmod",
+      "architecture": "iphoneos-arm64",
+      "upstream_version": "2026.12.31-1",
+      "version": "2026.12.31-1+mirror1",
+      "source_repo": "Tonwalter888/YouMod",
+      "source_commit": "33e7ed6f559f852d77d41adbca3a727a2a6236e4",
+      "deployment_commit": "e7f125f1f594cac2cccb08f022436c8828d93fa3",
+      "original_sha256": "ba11307a1ec419ace09af436f1a3324fa8c3d6b40961a0e59fec508390e104f2",
+      "published_sha256": "b8a7e2f2d79281692ef1a3e62ba4251417917515d6fd28c58be44c27b3aafae3",
+      "file": "debs/dev.water888.youmod_2026.12.31-1+mirror1_iphoneos-arm64.deb",
+      "metadata_repaired": true,
+      "license_file": "dev.water888.youmod-LICENSE.txt",
+      "source_url": "https://github.com/Tonwalter888/YouMod/tree/33e7ed6f559f852d77d41adbca3a727a2a6236e4",
+      "source_archive": "https://github.com/Tonwalter888/YouMod/archive/33e7ed6f559f852d77d41adbca3a727a2a6236e4.tar.gz"
+    }
+  ]
+}
