@@ -1,0 +1,15 @@
+{
+  "sources": [
+    {
+      "type": "github-flat-repo",
+      "name": "YouMod",
+      "deployment_repo": "Tonwalter888/youmod-repo",
+      "branch": "main",
+      "source_repo": "Tonwalter888/YouMod",
+      "package": "dev.water888.youmod",
+      "architecture": "iphoneos-arm64",
+      "license": "GPL-3.0",
+      "repair_known_youmod_metadata": true
+    }
+  ]
+}
