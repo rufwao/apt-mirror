@@ -1,0 +1,7 @@
+# Personal rootless APT mirror
+Unofficial mirror of YouMod's published package. No IPA or YouTube app binary is distributed. Only the explicitly allow-listed open-source tweak is mirrored; the generator verifies the exact upstream commit, checksum, architecture and license, and includes corresponding-source links and licensing on the deployment page. Any other source needs an explicit adapter and redistribution license review before enabling it.
+
+## Setup
+Create a public GitHub repository under the personal account, upload these files, then choose Settings → Pages → Build and deployment → GitHub Actions. Run the "Sync rootless APT mirror" workflow manually once. In Sileo add the resulting Pages URL (not the GitHub code URL). The workflow checks every six hours; GitHub may delay scheduled runs. A failed synchronization does not deploy, leaving the last successful Pages version available. The workflow records real successful deployments and monthly health in sync-state.json using the GitHub Actions bot identity. This also keeps a visible activity record; GitHub may still disable scheduled workflows in inactive repositories after 60 days.
+
+The malformed YouMod dependency line in upstream's 2026.12.31-1 package is repaired **only when the exact known defect is present**. The control archive changes, not the data archive; suffix +mirror1 makes this visible. Future intact upstream builds are kept byte-for-byte. The source link is tied to the deployment's commit, not main. Do not add arbitrary third-party binaries.
