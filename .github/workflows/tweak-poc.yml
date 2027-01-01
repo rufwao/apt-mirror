@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15-intel # Standard public runner; Apple Silicon pool currently capacity constrained
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Host logic tests
@@ -21,7 +21,16 @@ jobs:
           /tmp/poc-test
       - name: Set up Theos and Xcode SDK
         run: |
-          brew install ldid dpkg make
+          # Homebrew ceased Intel bottles in September 2026. Use signed MacPorts binaries.
+          curl --fail --location --retry 2 https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg -o "$RUNNER_TEMP/MacPorts.pkg"
+          pkgutil --check-signature "$RUNNER_TEMP/MacPorts.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/MacPorts.pkg" -target /
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N -b install ldid dpkg gmake
+          echo "/opt/local/bin" >> "$GITHUB_PATH"
+          export PATH="/opt/local/bin:$PATH"
+          command -v ldid dpkg-deb gmake
+          dpkg-deb --version
           git init "$RUNNER_TEMP/theos"
           git -C "$RUNNER_TEMP/theos" fetch --depth 1 https://github.com/theos/theos.git 5e6ac0e6ed91e00ad06f4a79764efeb47d5190af
           git -C "$RUNNER_TEMP/theos" checkout --detach FETCH_HEAD
