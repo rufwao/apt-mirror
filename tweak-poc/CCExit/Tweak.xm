@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -7,7 +8,11 @@
 
 static char CCKey;
 static __weak UIViewController *activeOverlay;
-static BOOL tapEnabled=YES, swipeEnabled=YES, enabled=YES, diagnostics=YES, fastDismiss=YES;
+static BOOL tapEnabled=YES, swipeEnabled=YES, enabled=YES, diagnostics=YES, fastDismiss=NO;
+static double animationSpeed=10.0;
+static __weak UIWindow *animationWindow;
+static CFTimeInterval animationDeadline=0, edgeDeadline=0;
+static NSUInteger animationCount=0;
 static NSInteger overlayPresentationState=0;
 static void CCLog(NSString *msg) {
  if(!diagnostics||!msg) return;
@@ -27,6 +32,17 @@ static void CCLog(NSString *msg) {
  }
  NSLog(@"[CCExit] %@",msg);
  });
+}
+// Accelerate only animations added to the Control Center window and its layer tree
+// during a bounded dismissal window. Never apply a global SpringBoard drag coefficient.
+static void CCArmAnimation(UIWindow *w) {
+ if(!w||fastDismiss||animationSpeed<=1) return;
+ if(animationWindow!=w||CACurrentMediaTime()>animationDeadline) animationCount=0;
+ animationWindow=w; animationDeadline=CACurrentMediaTime()+1.0;
+}
+static BOOL CCLayerInside(CALayer *layer,CALayer *root) {
+ for(NSUInteger i=0;layer&&i<64;i++,layer=layer.superlayer) if(layer==root) return YES;
+ return NO;
 }
 static BOOL CCBool(id obj, NSString *name, BOOL *known) {
  SEL s=NSSelectorFromString(name); NSMethodSignature *sig=[obj methodSignatureForSelector:s];
@@ -98,7 +114,8 @@ static BOOL CCHardControl(UIView *v,UIView *root) {
 static BOOL CCDirectBlank(UIView *v,UIView *root,UIView *expanded) {
  if(!v||CCHardControl(v,root)) return NO;
  NSString *n=NSStringFromClass(v.class);
- if([n isEqualToString:@"MRUControlCenterView"]||[n isEqualToString:@"FCUIActivityListContentView"]) return expanded!=nil;
+ if([n isEqualToString:@"MRUControlCenterView"]||[n isEqualToString:@"FCUIActivityListContentView"]||
+    [n isEqualToString:@"HUQuickControlCollectionView"]||[n isEqualToString:@"HUQuickControlContainerView"]) return expanded!=nil;
  if([n hasPrefix:@"HU"]&&([n containsString:@"Background"]||[n containsString:@"Backdrop"]||
      [n isEqualToString:@"HUCCSmartGridView"])) return expanded!=nil;
  // Do not treat the background of a compact toggle as a dismiss surface.
@@ -164,7 +181,7 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
   // Don't wait for expansion detection or reject merely because the panel fills the screen.
   self.start=[t locationInView:host];
   self.panEligible=swipeEnabled&&!hard&&self.start.y>=CGRectGetMaxY(host.bounds)-40;
-  if(self.panEligible) CCLog([NSString stringWithFormat:@"pan edge accepted state=%ld hit=%@",(long)overlayPresentationState,hit]);
+  if(self.panEligible) {edgeDeadline=CACurrentMediaTime()+1.2; CCLog([NSString stringWithFormat:@"pan edge accepted state=%ld hit=%@",(long)overlayPresentationState,hit]);}
   return self.panEligible;
  }
  NSUInteger budget=1400; UIView *expanded=CCExpanded(host,0,&budget);
@@ -179,6 +196,11 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
  BOOL outside=expanded&&!CGRectContainsPoint(expanded.bounds,[t locationInView:expanded]);
  BOOL interactive=CCInteractive(t.view,host);
  BOOL blank=CCDirectBlank(t.view,root,expanded);
+ if(blank&&[t.view isKindOfClass:UICollectionView.class]) {
+  UICollectionView *collection=(UICollectionView*)t.view;
+  // An actual accessory cell remains actionable even if the collection itself was hit.
+  if([collection indexPathForItemAtPoint:[t locationInView:collection]]) blank=NO;
+ }
  // A known blank background can already dismiss compact CC natively. This fallback
  // also handles Home details when the original expanded-container class is absent.
  // Actual sliders/buttons/cells always win.
@@ -188,12 +210,14 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
 }
 -(BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer*)g {
  if(g!=self.pan) return YES;
- CGPoint v=[self.pan velocityInView:self.host]; BOOL accept=self.panEligible&&v.y<0&&-v.y>1.4*fabs(v.x); CCLog(accept?@"pan began":@"pan velocity rejected"); return accept;
+ CGPoint v=[self.pan velocityInView:self.host]; BOOL accept=self.panEligible&&v.y<0&&-v.y>1.4*fabs(v.x); if(accept) {edgeDeadline=CACurrentMediaTime()+1.2; CCArmAnimation(self.host);}
+ CCLog(accept?@"pan began":@"pan velocity rejected"); return accept;
 }
 -(BOOL)gestureRecognizer:(UIGestureRecognizer*)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer*)other { return YES; }
 -(void)close {
  if(self.busy||!self.root.window||self.root.window!=self.host) return;
  self.busy=YES;
+ CCArmAnimation(self.host);
  if(!CCDismiss()) { self.busy=NO; return; }
  __weak CCExitTarget *weakSelf=self;
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(.20*NSEC_PER_SEC)),dispatch_get_main_queue(),^{ weakSelf.busy=NO; });
@@ -238,10 +262,29 @@ static void CCInstall(UIViewController *vc) {
 }
 -(void)setPresentationState:(NSInteger)state {
  overlayPresentationState=state;
+ // Home's native swipe can initiate dismissal before our recognizer reaches the threshold.
+ // Arm at the native state transition too so the same speed applies to that path.
+ if(state==3&&CACurrentMediaTime()<edgeDeadline) CCArmAnimation(((UIViewController*)self).viewIfLoaded.window);
  %orig; CCLog([NSString stringWithFormat:@"presentation state=%ld",(long)state]);
- if(state==0||state==3) {UIWindow *w=((UIViewController*)self).viewIfLoaded.window; CCExitTarget *target=w?objc_getAssociatedObject(w,&CCKey):nil; target.tapEligible=NO; target.panEligible=NO; if(state==0)target.busy=NO;}
+ if(state==0||state==3) {UIWindow *w=((UIViewController*)self).viewIfLoaded.window; CCExitTarget *target=w?objc_getAssociatedObject(w,&CCKey):nil; target.tapEligible=NO; target.panEligible=NO; if(state==0){target.busy=NO; CCLog([NSString stringWithFormat:@"dismissal finished: %lu accelerated CA animations",(unsigned long)animationCount]); animationWindow=nil; animationDeadline=0; edgeDeadline=0;}}
  __weak UIViewController *vc=(UIViewController*)self;
  dispatch_async(dispatch_get_main_queue(),^{ if(vc) CCInstall(vc); });
+}
+%end
+%hook CALayer
+-(void)addAnimation:(CAAnimation*)animation forKey:(NSString*)key {
+ UIWindow *w=animationWindow;
+ if(!NSThread.isMainThread||!w||CACurrentMediaTime()>animationDeadline||!animation||
+    !CCLayerInside((CALayer*)self,w.layer)||animation.duration<=0||animation.speed<=0||animation.repeatCount>0||animation.repeatDuration>0) {
+  %orig; return;
+ }
+ // Scaling its own time keeps the native easing/spring trajectory intact.
+ // Do not make very short animations less than about 70ms.
+ double factor=pf_animation_factor(animation.duration,animation.speed,animationSpeed);
+ if(factor<=1.001) { %orig; return; }
+ CAAnimation *copy=[animation copy]; copy.speed=animation.speed*factor;
+ if(animationCount++<10) CCLog([NSString stringWithFormat:@"native CA duration=%.3fs factor=%.2fx",animation.duration,factor]);
+ %orig(copy,key);
 }
 %end
 %end
@@ -251,11 +294,14 @@ static void CCInstall(UIViewController *vc) {
  tapEnabled=p[@"TapEnabled"]?[p[@"TapEnabled"] boolValue]:YES;
  swipeEnabled=p[@"SwipeEnabled"]?[p[@"SwipeEnabled"] boolValue]:YES;
  diagnostics=p[@"Diagnostics"]?[p[@"Diagnostics"] boolValue]:YES;
- fastDismiss=p[@"FastDismiss"]?[p[@"FastDismiss"] boolValue]:YES;
+ fastDismiss=p[@"NoAnimation"]?[p[@"NoAnimation"] boolValue]:NO;
+ if([p[@"AnimationSpeed"] isKindOfClass:NSNumber.class]) {
+  double n=[p[@"AnimationSpeed"] doubleValue]; if(isfinite(n)) animationSpeed=fmin(20,fmax(1,n));
+ }
  if(!enabled||NSProcessInfo.processInfo.operatingSystemVersion.majorVersion!=16) return;
  if(!NSClassFromString(@"CCUIModularControlCenterOverlayViewController"))
   dlopen("/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit",RTLD_LAZY|RTLD_LOCAL);
  if(NSClassFromString(@"CCUIModularControlCenterOverlayViewController")) {
-  %init(CCExit); CCLog(@"PoC3 loaded, overlay class found");
- } else CCLog(@"PoC3 loaded, overlay class missing");
+  %init(CCExit); CCLog(@"PoC4 loaded, overlay class found");
+ } else CCLog(@"PoC4 loaded, overlay class missing");
 }

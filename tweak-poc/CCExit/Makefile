@@ -5,5 +5,5 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = CCExit
 CCExit_FILES = Tweak.xm
 CCExit_CFLAGS = -fobjc-arc
-CCExit_FRAMEWORKS = UIKit Foundation
+CCExit_FRAMEWORKS = UIKit Foundation QuartzCore
 include $(THEOS_MAKE_PATH)/tweak.mk

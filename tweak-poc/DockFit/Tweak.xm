@@ -65,13 +65,19 @@ static void DFDotLimit(UIView *v,UIView *dock,UIView *target,PFRect icons,PFRect
  if(!v||!*budget||depth>18||v.hidden||v.alpha<.01||v==dock) return;
  --*budget;
  NSString *name=NSStringFromClass(v.class);
- if([v isKindOfClass:UIPageControl.class]||([name hasPrefix:@"SB"]&&[name containsString:@"PageControl"])) {
+ BOOL dot=[v isKindOfClass:UIPageControl.class]||([name hasPrefix:@"SB"]&&[name containsString:@"PageControl"]);
+ BOOL pill=[name hasPrefix:@"SB"]&&[name containsString:@"Search"]&&
+  ([name containsString:@"Pill"]||[name containsString:@"Button"]||[name containsString:@"Affordance"]);
+ BOOL material=[v isKindOfClass:UIVisualEffectView.class]||[name containsString:@"MaterialView"]||[name containsString:@"BackdropView"];
+ if(dot||pill||material) {
   CGRect r=[v convertRect:v.bounds toView:target];
   PFRect p=PF(r);
-  if(pf_valid(p)&&p.h<=64&&p.y+p.h/2<icons.y+icons.h/2&&
-     p.x<proposed.x+proposed.w&&p.x+p.w>proposed.x&&p.y+p.h+4>proposed.y&&p.y<icons.y+4)
-   *limit=fmax(*limit,p.y+p.h+4);
-  return;
+  BOOL centered=fabs((p.x+p.w/2)-(proposed.x+proposed.w/2))<40;
+  BOOL smallMaterial=!material||(centered&&p.w>=24&&p.w<=230&&p.h>=10);
+  if(pf_valid(p)&&p.h<=80&&smallMaterial&&p.y+p.h/2<icons.y+icons.h/2&&
+     p.x<proposed.x+proposed.w&&p.x+p.w>proposed.x&&p.y+p.h+5>proposed.y&&p.y<icons.y+4)
+   *limit=fmax(*limit,p.y+p.h+5);
+  // Traverse the actual pill's blur children too; some page controls are smaller than their backdrop.
  }
  if([name hasSuffix:@"IconView"]) return;
  for(UIView *sub in v.subviews.reverseObjectEnumerator) DFDotLimit(sub,dock,target,icons,proposed,limit,depth+1,budget);
@@ -129,6 +135,9 @@ static void DFApply(UIView *dock) {
   double top=result.y; NSUInteger budget=1400;
   // Scan only when existing geometry is close to the Home Screen page controls.
   DFDotLimit(window,dock,bg.superview,icons,result,&top,0,&budget);
+  // When no visible pill/backdrop candidate is found, reserve a conservative 8pt upper padding
+  // for multi-row docks (the user screenshot shows the Search pill occupying this space).
+  if(top<=result.y&&count>4) top=fmax(top,icons.y-8);
   if(top>result.y&&top<result.y+result.h) {
    result.h-=top-result.y; result.y=top;
   }

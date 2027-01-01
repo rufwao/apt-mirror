@@ -27,5 +27,10 @@ int main(void) {
  assert(!pf_bottom_pan_fast(830,844,40,-36));
  assert(!pf_bottom_pan_fast(780,844,0,-90));
  assert(!pf_bottom_pan_fast(830,844,0,-20));
- puts("DockFit geometry + CCExit gesture: 23 assertions passed");
+ assert(fabs(pf_animation_factor(0.7,1,10)-10)<1e-6);
+ assert(fabs(pf_animation_factor(0.35,1,10)-5)<1e-6);
+ assert(pf_animation_factor(0.03,1,10)==1);
+ assert(pf_animation_factor(0,1,10)==1);
+ assert(pf_animation_factor(1,0,10)==1);
+ puts("DockFit geometry + CCExit gesture/animation: 28 assertions passed");
 }

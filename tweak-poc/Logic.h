@@ -42,3 +42,9 @@ static inline bool pf_bottom_pan_fast(double startY,double height,double dx,doub
  return isfinite(startY)&&isfinite(height)&&isfinite(dx)&&isfinite(dy)&&height>0&&
  startY>=height-40&&startY<=height&&dy<=-35&&-dy>1.4*fabs(dx);
 }
+
+// Preserve the native animation but cap acceleration so the visible motion lasts >=70ms.
+static inline double pf_animation_factor(double duration,double speed,double requested) {
+ if(!isfinite(duration)||!isfinite(speed)||!isfinite(requested)||duration<=0||speed<=0||requested<=1) return 1;
+ return fmax(1,fmin(requested,duration/(speed*0.07)));
+}
