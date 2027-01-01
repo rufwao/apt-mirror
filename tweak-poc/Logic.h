@@ -25,3 +25,8 @@ static inline bool pf_bottom_pan(double startY,double height,double dx,double dy
  return isfinite(startY)&&isfinite(height)&&isfinite(dx)&&isfinite(dy)&&height>0&&
  startY>=height-40&&startY<=height&&dy<=-55&&-dy>1.6*fabs(dx);
 }
+
+// The PoC must leave compact Control Center and interactive module content alone.
+static inline bool pf_cc_background_gesture(bool enabled, bool expanded, bool outside, bool interactive) {
+ return enabled&&expanded&&outside&&!interactive;
+}

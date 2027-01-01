@@ -95,7 +95,7 @@ static void DFApply(UIView *dock) {
   state.applied=NO; return;
  }
  PFRect result=pf_fit(icons,PF(state.nativeFrame),manual,
-  DFNumber(@"PaddingX",12,0,60), DFNumber(@"PaddingY",10,0,60),
+  DFNumber(@"PaddingX",20,0,60), DFNumber(@"PaddingY",18,0,60),
   DFNumber(@"Width",state.nativeFrame.size.width,20,500),
   DFNumber(@"Height",state.nativeFrame.size.height,20,500),
   DFNumber(@"OffsetX",0,-200,200),DFNumber(@"OffsetY",0,-300,300));

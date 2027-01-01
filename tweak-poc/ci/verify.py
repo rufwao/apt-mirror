@@ -12,7 +12,7 @@ for name in ("DockFit","CCExit"):
     pkg="com.rufwao."+name.lower()
     assert field("Package")==pkg and field("Architecture")=="iphoneos-arm64"
     ver=field("Version")
-    assert ver=="0.1.0~poc1",ver
+    assert ver=="0.1.0~poc2",ver
     with tempfile.TemporaryDirectory() as td:
         subprocess.run(["dpkg-deb","-x",str(deb),td],check=True)
         ext=Path(td)/"var/jb/Library/MobileSubstrate/DynamicLibraries"

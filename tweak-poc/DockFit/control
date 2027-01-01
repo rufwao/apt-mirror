@@ -1,8 +1,8 @@
 Package: com.rufwao.dockfit
 Name: DockFit (Experimental PoC)
-Version: 0.1.0~poc1
+Version: 0.1.0~poc2
 Architecture: iphoneos-arm64
-Description: Experimental iOS 16 rootless SpringBoard tweak. Physical-device validation pending.
+Description: Experimental iOS 16 rootless SpringBoard tweak. Larger default margins; follow-up physical-device test pending.
 Maintainer: rufwao
 Author: rufwao
 Section: Tweaks
