@@ -230,7 +230,7 @@ def index(out, manifest):
     (out/"Packages").write_bytes(packages)
     (out/"Packages.gz").write_bytes(gzip.compress(packages,mtime=0))
     (out/"Packages.bz2").write_bytes(bz2.compress(packages))
-    lines=["Origin: 00 rufwao","Label: 00 rufwao","Suite: stable","Codename: ios",
+    lines=["Origin: 00 My Repo","Label: 00 My Repo","Suite: stable","Codename: ios",
            "Architectures: iphoneos-arm64","Components: main","Description: Unofficial metadata-validated rootless mirror",
            "Date: "+format_datetime(datetime.now(timezone.utc),usegmt=True)]
     for field, algorithm in [("MD5Sum","md5"),("SHA256","sha256")]:
@@ -241,7 +241,7 @@ def index(out, manifest):
     (out/"Release").write_text("\n".join(lines)+"\n")
     (out/".nojekyll").touch()
     (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
-    markup=["<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><h1>00 rufwao</h1>",
+    markup=["<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><h1>00 My Repo</h1>",
             "<p>Unofficial mirror; not affiliated with the original authors. Copy this page's URL into Sileo. Rootless only.</p>"]
     for m in manifest:
         notice_label="PoC notice" if m.get("experimental") else "GPL license"
