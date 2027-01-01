@@ -19,7 +19,7 @@ for name in ("DockFit","CCExit"):
         dylib=ext/(name+".dylib")
         filt=ext/(name+".plist")
         assert dylib.is_file() and filt.is_file(),list(Path(td).rglob("*"))
-        subprocess.run(["lipo","-verify_arch","arm64","arm64e",str(dylib)],check=True)
+        subprocess.run(["lipo",str(dylib),"-verify_arch","arm64","arm64e"],check=True)
         # plutil handles the OpenStep filter format produced by Theos.
         converted=Path(td)/"filter.xml"
         subprocess.run(["plutil","-convert","xml1","-o",str(converted),str(filt)],check=True)
