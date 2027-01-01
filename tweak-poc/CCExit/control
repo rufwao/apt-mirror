@@ -1,8 +1,8 @@
 Package: com.rufwao.ccexit
-Name: CCExit (Experimental PoC)
-Version: 0.1.0~poc4
+Name: CCExit
+Version: 0.1.0
 Architecture: iphoneos-arm64
-Description: Experimental iOS 16 rootless SpringBoard tweak. Scoped shortened native animations and Home detail background taps.
+Description: iOS 16 rootless SpringBoard tweak; early release. Direct animated full Control Center dismissal, including Home.
 Maintainer: rufwao
 Author: rufwao
 Section: Tweaks

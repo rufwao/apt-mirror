@@ -9,10 +9,7 @@
 static char CCKey;
 static __weak UIViewController *activeOverlay;
 static BOOL tapEnabled=YES, swipeEnabled=YES, enabled=YES, diagnostics=YES, fastDismiss=NO;
-static double animationSpeed=10.0;
-static __weak UIWindow *animationWindow;
-static CFTimeInterval animationDeadline=0, edgeDeadline=0;
-static NSUInteger animationCount=0;
+static double dismissDuration=.16;
 static NSInteger overlayPresentationState=0;
 static void CCLog(NSString *msg) {
  if(!diagnostics||!msg) return;
@@ -32,17 +29,6 @@ static void CCLog(NSString *msg) {
  }
  NSLog(@"[CCExit] %@",msg);
  });
-}
-// Accelerate only animations added to the Control Center window and its layer tree
-// during a bounded dismissal window. Never apply a global SpringBoard drag coefficient.
-static void CCArmAnimation(UIWindow *w) {
- if(!w||fastDismiss||animationSpeed<=1) return;
- if(animationWindow!=w||CACurrentMediaTime()>animationDeadline) animationCount=0;
- animationWindow=w; animationDeadline=CACurrentMediaTime()+1.0;
-}
-static BOOL CCLayerInside(CALayer *layer,CALayer *root) {
- for(NSUInteger i=0;layer&&i<64;i++,layer=layer.superlayer) if(layer==root) return YES;
- return NO;
 }
 static BOOL CCBool(id obj, NSString *name, BOOL *known) {
  SEL s=NSSelectorFromString(name); NSMethodSignature *sig=[obj methodSignatureForSelector:s];
@@ -80,13 +66,13 @@ static BOOL CCDismiss(void) {
  NSMethodSignature *s=[c methodSignatureForSelector:completion];
  if(s&&s.numberOfArguments==4&&s.methodReturnType[0]=='v'&&
  ([s getArgumentTypeAtIndex:2][0]=='B'||[s getArgumentTypeAtIndex:2][0]=='c')&&[s getArgumentTypeAtIndex:3][0]=='@') {
-  CCLog(fastDismiss?@"calling dismissAnimated:NO completion:":@"calling dismissAnimated:YES completion:"); ((void(*)(id,SEL,BOOL,id))objc_msgSend)(c,completion,!fastDismiss,nil); return YES;
+  CCLog(@"calling full dismissAnimated:NO completion:"); ((void(*)(id,SEL,BOOL,id))objc_msgSend)(c,completion,NO,nil); return YES;
  }
  SEL simple=NSSelectorFromString(@"dismissAnimated:");
  s=[c methodSignatureForSelector:simple];
  if(s&&s.numberOfArguments==3&&s.methodReturnType[0]=='v'&&
  ([s getArgumentTypeAtIndex:2][0]=='B'||[s getArgumentTypeAtIndex:2][0]=='c')) {
-  CCLog(fastDismiss?@"calling dismissAnimated:NO":@"calling dismissAnimated:YES"); ((void(*)(id,SEL,BOOL))objc_msgSend)(c,simple,!fastDismiss); return YES;
+  CCLog(@"calling full dismissAnimated:NO"); ((void(*)(id,SEL,BOOL))objc_msgSend)(c,simple,NO); return YES;
  }
  return NO;
 }
@@ -117,7 +103,10 @@ static BOOL CCDirectBlank(UIView *v,UIView *root,UIView *expanded) {
  if([n isEqualToString:@"MRUControlCenterView"]||[n isEqualToString:@"FCUIActivityListContentView"]||
     [n isEqualToString:@"HUQuickControlCollectionView"]||[n isEqualToString:@"HUQuickControlContainerView"]) return expanded!=nil;
  if([n hasPrefix:@"HU"]&&([n containsString:@"Background"]||[n containsString:@"Backdrop"]||
-     [n isEqualToString:@"HUCCSmartGridView"])) return expanded!=nil;
+     [n isEqualToString:@"HUCCSmartGridView"]||[n isEqualToString:@"HUCCSmartGridContentView"]||
+     [n isEqualToString:@"HUGridView"]||[n isEqualToString:@"HUGridCollectionView"])) return expanded!=nil;
+ // A direct touch on the bare scroll background is distinct from a touch on a module/cell.
+ if([n isEqualToString:@"CCUIScrollView"]) return YES;
  // Do not treat the background of a compact toggle as a dismiss surface.
  for(UIView *p=v;p&&p!=root;p=p.superview) {
   if([NSStringFromClass(p.class) containsString:@"CCUIContentModule"]&&!expanded) return NO;
@@ -165,6 +154,17 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
 @property(nonatomic,assign) BOOL panEligible;
 @property(nonatomic,assign) CGPoint start;
 @property(nonatomic,assign) BOOL busy;
+@property(nonatomic,assign) NSUInteger closeToken;
+@property(nonatomic,assign) CGFloat originalAlpha;
+@property(nonatomic,assign) BOOL visualActive;
+@property(nonatomic,strong) UIView *frozenFrame;
+@property(nonatomic,weak) UITouch *rawTouch;
+@property(nonatomic,assign) CGPoint rawStart;
+@property(nonatomic,assign) NSTimeInterval rawTime;
+@property(nonatomic,assign) BOOL rawTap;
+@property(nonatomic,assign) BOOL rawPan;
+-(void)observeEvent:(UIEvent*)event;
+-(void)restoreVisuals;
 @property(nonatomic,strong) UITapGestureRecognizer *tap;
 @property(nonatomic,strong) UIPanGestureRecognizer *pan;
 @end
@@ -181,7 +181,7 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
   // Don't wait for expansion detection or reject merely because the panel fills the screen.
   self.start=[t locationInView:host];
   self.panEligible=swipeEnabled&&!hard&&self.start.y>=CGRectGetMaxY(host.bounds)-40;
-  if(self.panEligible) {edgeDeadline=CACurrentMediaTime()+1.2; CCLog([NSString stringWithFormat:@"pan edge accepted state=%ld hit=%@",(long)overlayPresentationState,hit]);}
+  if(self.panEligible) {CCLog([NSString stringWithFormat:@"pan edge accepted state=%ld hit=%@",(long)overlayPresentationState,hit]);}
   return self.panEligible;
  }
  NSUInteger budget=1400; UIView *expanded=CCExpanded(host,0,&budget);
@@ -210,17 +210,82 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
 }
 -(BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer*)g {
  if(g!=self.pan) return YES;
- CGPoint v=[self.pan velocityInView:self.host]; BOOL accept=self.panEligible&&v.y<0&&-v.y>1.4*fabs(v.x); if(accept) {edgeDeadline=CACurrentMediaTime()+1.2; CCArmAnimation(self.host);}
+ CGPoint v=[self.pan velocityInView:self.host]; BOOL accept=self.panEligible&&v.y<0&&-v.y>1.4*fabs(v.x); 
  CCLog(accept?@"pan began":@"pan velocity rejected"); return accept;
 }
 -(BOOL)gestureRecognizer:(UIGestureRecognizer*)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer*)other { return YES; }
+-(void)restoreVisuals {
+ ++self.closeToken;
+ UIWindow *host=self.host;
+ if(self.visualActive) {
+  [self.frozenFrame removeFromSuperview]; self.frozenFrame=nil;
+  CGFloat original=self.originalAlpha;
+  [UIView performWithoutAnimation:^{host.alpha=original;}];
+ }
+ self.visualActive=NO; self.busy=NO; self.rawTap=NO; self.rawPan=NO;
+}
 -(void)close {
- if(self.busy||!self.root.window||self.root.window!=self.host) return;
- self.busy=YES;
- CCArmAnimation(self.host);
- if(!CCDismiss()) { self.busy=NO; return; }
+ UIWindow *host=self.host;
+ if(self.busy||!self.root.window||self.root.window!=host||!CCVisible(CCController())||!CCCanDismiss(CCController())) return;
+ self.busy=YES; self.rawTap=NO; self.rawPan=NO;
+ NSUInteger token=++self.closeToken;
+ if(fastDismiss) {if(!CCDismiss()) self.busy=NO; return;}
+ self.originalAlpha=host.alpha;
+ self.visualActive=YES;
+ // Freeze only the visible CC surface in memory for one short fade, so any
+ // native collapse behind it is not visually exposed. Never save the snapshot.
+ @try {
+  UIView *f=[host snapshotViewAfterScreenUpdates:NO];
+  if(f&&f!=host) {f.frame=host.bounds; f.userInteractionEnabled=NO; f.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight; [host addSubview:f]; self.frozenFrame=f;}
+ } @catch(NSException *e) { (void)e; }
+ CCLog([NSString stringWithFormat:@"direct CC exit fade %.0fms snapshot=%d",dismissDuration*1000,self.frozenFrame!=nil]);
  __weak CCExitTarget *weakSelf=self;
- dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(.20*NSEC_PER_SEC)),dispatch_get_main_queue(),^{ weakSelf.busy=NO; });
+ [UIView animateWithDuration:dismissDuration delay:0 options:UIViewAnimationOptionCurveEaseOut|UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{
+  host.alpha=.015;
+ } completion:^(__unused BOOL finished){
+  CCExitTarget *strong=weakSelf;
+  if(!strong||strong.closeToken!=token||!strong.visualActive) return;
+  if(overlayPresentationState!=0&&CCVisible(CCController())) {
+   if(!CCDismiss()) {[strong restoreVisuals]; return;}
+  } else {[strong restoreVisuals]; return;}
+  // If a private controller does not report state=0, restore the window anyway.
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+   CCExitTarget *again=weakSelf;
+   if(again&&again.closeToken==token&&again.visualActive) {CCLog(@"direct fade cleanup watchdog"); [again restoreVisuals];}
+  });
+ }];
+}
+-(void)observeEvent:(UIEvent*)event {
+ // Observe the originating CC window before native recognizers act. Do not consume
+ // the event or suppress controls; the gesture recognizers remain a fallback.
+ if(event.type!=UIEventTypeTouches||self.busy) return;
+ UIWindow *host=self.host; UIView *root=self.root;
+ if(!root||root.window!=host||!CCVisible(CCController())||overlayPresentationState==0||overlayPresentationState==3) return;
+ NSSet<UITouch*> *touches=event.allTouches;
+ if(touches.count!=1) {self.rawTouch=nil; self.rawTap=NO; self.rawPan=NO; return;}
+ UITouch *t=touches.anyObject;
+ if(t.window!=host) return;
+ CGPoint point=[t locationInView:host];
+ if(t.phase==UITouchPhaseBegan) {
+  self.rawTouch=t; self.rawStart=point; self.rawTime=t.timestamp;
+  self.rawTap=self.tap&&[self gestureRecognizer:self.tap shouldReceiveTouch:t];
+  self.rawPan=self.pan&&[self gestureRecognizer:self.pan shouldReceiveTouch:t];
+  return;
+ }
+ if(t!=self.rawTouch) return;
+ CGFloat dx=point.x-self.rawStart.x,dy=point.y-self.rawStart.y;
+ if(hypot(dx,dy)>10) self.rawTap=NO;
+ if(self.rawPan&&pf_cc_early_edge(self.rawStart.y-CGRectGetMinY(host.bounds),host.bounds.size.height,dx,dy)&&
+   (t.phase==UITouchPhaseMoved||t.phase==UITouchPhaseEnded)) {
+  self.rawPan=NO; CCLog(@"early edge swipe observed before native gesture"); [self close]; return;
+ }
+ if(t.phase==UITouchPhaseEnded) {
+  BOOL tap=self.rawTap&&pf_cc_tap_end(dx,dy,t.timestamp-self.rawTime);
+  self.rawTouch=nil; self.rawTap=NO; self.rawPan=NO;
+  if(tap) {CCLog(@"blank tap observed before native gesture"); [self close];}
+ } else if(t.phase==UITouchPhaseCancelled) {
+  self.rawTouch=nil; self.rawTap=NO; self.rawPan=NO;
+ }
 }
 -(void)tapped:(UITapGestureRecognizer*)g { if(self.tapEligible&&g.state==UIGestureRecognizerStateRecognized) {CCLog(@"tap recognized"); [self close];} }
 -(void)panned:(UIPanGestureRecognizer*)g {
@@ -262,29 +327,18 @@ static void CCInstall(UIViewController *vc) {
 }
 -(void)setPresentationState:(NSInteger)state {
  overlayPresentationState=state;
- // Home's native swipe can initiate dismissal before our recognizer reaches the threshold.
- // Arm at the native state transition too so the same speed applies to that path.
- if(state==3&&CACurrentMediaTime()<edgeDeadline) CCArmAnimation(((UIViewController*)self).viewIfLoaded.window);
+ // A native collapse may occur behind the frozen frame; only a full state=0 ends the exit.
  %orig; CCLog([NSString stringWithFormat:@"presentation state=%ld",(long)state]);
- if(state==0||state==3) {UIWindow *w=((UIViewController*)self).viewIfLoaded.window; CCExitTarget *target=w?objc_getAssociatedObject(w,&CCKey):nil; target.tapEligible=NO; target.panEligible=NO; if(state==0){target.busy=NO; CCLog([NSString stringWithFormat:@"dismissal finished: %lu accelerated CA animations",(unsigned long)animationCount]); animationWindow=nil; animationDeadline=0; edgeDeadline=0;}}
+ if(state==0||state==3) {UIWindow *w=((UIViewController*)self).viewIfLoaded.window; CCExitTarget *target=w?objc_getAssociatedObject(w,&CCKey):nil; target.tapEligible=NO; target.panEligible=NO; if(state==0){[target restoreVisuals]; CCLog(@"CC fully dismissed");}}
  __weak UIViewController *vc=(UIViewController*)self;
  dispatch_async(dispatch_get_main_queue(),^{ if(vc) CCInstall(vc); });
 }
 %end
-%hook CALayer
--(void)addAnimation:(CAAnimation*)animation forKey:(NSString*)key {
- UIWindow *w=animationWindow;
- if(!NSThread.isMainThread||!w||CACurrentMediaTime()>animationDeadline||!animation||
-    !CCLayerInside((CALayer*)self,w.layer)||animation.duration<=0||animation.speed<=0||animation.repeatCount>0||animation.repeatDuration>0) {
-  %orig; return;
- }
- // Scaling its own time keeps the native easing/spring trajectory intact.
- // Do not make very short animations less than about 70ms.
- double factor=pf_animation_factor(animation.duration,animation.speed,animationSpeed);
- if(factor<=1.001) { %orig; return; }
- CAAnimation *copy=[animation copy]; copy.speed=animation.speed*factor;
- if(animationCount++<10) CCLog([NSString stringWithFormat:@"native CA duration=%.3fs factor=%.2fx",animation.duration,factor]);
- %orig(copy,key);
+%hook SBControlCenterWindow
+-(void)sendEvent:(UIEvent*)event {
+ CCExitTarget *target=objc_getAssociatedObject(self,&CCKey);
+ [target observeEvent:event];
+ %orig;
 }
 %end
 %end
@@ -295,13 +349,13 @@ static void CCInstall(UIViewController *vc) {
  swipeEnabled=p[@"SwipeEnabled"]?[p[@"SwipeEnabled"] boolValue]:YES;
  diagnostics=p[@"Diagnostics"]?[p[@"Diagnostics"] boolValue]:YES;
  fastDismiss=p[@"NoAnimation"]?[p[@"NoAnimation"] boolValue]:NO;
- if([p[@"AnimationSpeed"] isKindOfClass:NSNumber.class]) {
-  double n=[p[@"AnimationSpeed"] doubleValue]; if(isfinite(n)) animationSpeed=fmin(20,fmax(1,n));
+ if([p[@"DismissDuration"] isKindOfClass:NSNumber.class]) {
+  double n=[p[@"DismissDuration"] doubleValue]; if(isfinite(n)) dismissDuration=fmin(.5,fmax(.05,n));
  }
  if(!enabled||NSProcessInfo.processInfo.operatingSystemVersion.majorVersion!=16) return;
  if(!NSClassFromString(@"CCUIModularControlCenterOverlayViewController"))
   dlopen("/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit",RTLD_LAZY|RTLD_LOCAL);
  if(NSClassFromString(@"CCUIModularControlCenterOverlayViewController")) {
-  %init(CCExit); CCLog(@"PoC4 loaded, overlay class found");
- } else CCLog(@"PoC4 loaded, overlay class missing");
+  %init(CCExit); CCLog(@"CCExit 0.1.0 loaded, overlay class found");
+ } else CCLog(@"CCExit 0.1.0 loaded, overlay class missing");
 }

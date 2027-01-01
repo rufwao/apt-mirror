@@ -200,7 +200,7 @@ def local_poc(out):
     result=[]
     for e in entries:
         package=e["package"]; name=expected[package]; ver=e["version"]; sha=e["sha256"]; src=e["source_commit"]
-        if not VER.fullmatch(ver) or "~poc" not in ver or not re.fullmatch(r"[0-9a-f]{64}",sha) or not SHA.fullmatch(src):
+        if not VER.fullmatch(ver) or not re.fullmatch(r"\d+\.\d+\.\d+(?:~(?:poc|beta)\d+)?",ver) or not re.fullmatch(r"[0-9a-f]{64}",sha) or not SHA.fullmatch(src):
             raise ValueError("unexpected PoC version, hash or source")
         filename=f"{package}_{ver}_iphoneos-arm64.deb"
         if e["file"]!=filename: raise ValueError("unexpected PoC filename")
@@ -212,8 +212,8 @@ def local_poc(out):
         target=out/"debs"/filename
         target.parent.mkdir(exist_ok=True); target.write_bytes(data)
         notice=f"{package}-SOURCE-NOTICE.txt"
-        (out/notice).write_text("Experimental proof of concept. Compiled and package-validated; physical iPhone runtime not verified. Source: https://github.com/rufwao/apt-mirror/tree/"+src+"/tweak-poc/"+name+"\n")
-        result.append({"name":name+" (Experimental PoC)","package":package,"architecture":"iphoneos-arm64",
+        (out/notice).write_text("Early release. Compiled and package-validated; latest changes require physical-device validation. Source: https://github.com/rufwao/apt-mirror/tree/"+src+"/tweak-poc/"+name+"\n")
+        result.append({"name":c["Name"] if c["Name"] in {name,name+" (Experimental PoC)"} else name,"package":package,"architecture":"iphoneos-arm64",
                        "upstream_version":ver,"product_version":ver,"version":ver,"source_repo":"rufwao/apt-mirror",
                        "source_commit":src,"deployment_commit":src,"original_sha256":sha,"published_sha256":sha,
                        "file":str(target.relative_to(out)),"metadata_repaired":False,"license_file":notice,

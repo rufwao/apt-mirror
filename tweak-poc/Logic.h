@@ -48,3 +48,18 @@ static inline double pf_animation_factor(double duration,double speed,double req
  if(!isfinite(duration)||!isfinite(speed)||!isfinite(requested)||duration<=0||speed<=0||requested<=1) return 1;
  return fmax(1,fmin(requested,duration/(speed*0.07)));
 }
+
+// Keep a minimum top padding around icons even when an obstacle's container overshoots.
+static inline double pf_dock_safe_top(double desired,double requested,double icon_top,double min_pad) {
+ if(!isfinite(desired)||!isfinite(requested)||!isfinite(icon_top)||!isfinite(min_pad)||min_pad<0) return desired;
+ return fmax(desired,fmin(requested,icon_top-min_pad));
+}
+
+// Observe bottom-edge motion early, before the system's nested modal collapses.
+static inline bool pf_cc_early_edge(double startY,double height,double dx,double dy) {
+ return isfinite(startY)&&isfinite(height)&&isfinite(dx)&&isfinite(dy)&&height>0&&
+ startY>=height-40&&startY<=height&&dy<=-14&&-dy>1.5*fabs(dx);
+}
+static inline bool pf_cc_tap_end(double dx,double dy,double elapsed) {
+ return isfinite(dx)&&isfinite(dy)&&isfinite(elapsed)&&elapsed>=0&&elapsed<=.45&&hypot(dx,dy)<=10;
+}

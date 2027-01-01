@@ -138,6 +138,8 @@ static void DFApply(UIView *dock) {
   // When no visible pill/backdrop candidate is found, reserve a conservative 8pt upper padding
   // for multi-row docks (the user screenshot shows the Search pill occupying this space).
   if(top<=result.y&&count>4) top=fmax(top,icons.y-8);
+  // Never cut into the upper icon row, even if a containing material view is oversized.
+  top=pf_dock_safe_top(result.y,top,icons.y,8);
   if(top>result.y&&top<result.y+result.h) {
    result.h-=top-result.y; result.y=top;
   }

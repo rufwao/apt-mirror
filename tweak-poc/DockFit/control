@@ -1,8 +1,8 @@
 Package: com.rufwao.dockfit
-Name: DockFit (Experimental PoC)
-Version: 0.1.0~poc4
+Name: DockFit
+Version: 0.1.0
 Architecture: iphoneos-arm64
-Description: Experimental iOS 16 rootless SpringBoard tweak. Search pill and page indicator material edge constraints.
+Description: iOS 16 rootless SpringBoard tweak; early release. Search pill clearance while preserving icon coverage.
 Maintainer: rufwao
 Author: rufwao
 Section: Tweaks

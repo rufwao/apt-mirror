@@ -32,5 +32,14 @@ int main(void) {
  assert(pf_animation_factor(0.03,1,10)==1);
  assert(pf_animation_factor(0,1,10)==1);
  assert(pf_animation_factor(1,0,10)==1);
- puts("DockFit geometry + CCExit gesture/animation: 28 assertions passed");
+ assert(pf_dock_safe_top(700,745,720,8)==712);
+ assert(pf_dock_safe_top(700,705,720,8)==705);
+ assert(pf_dock_safe_top(700,698,720,8)==700);
+ assert(pf_cc_early_edge(830,844,2,-15));
+ assert(!pf_cc_early_edge(800,844,2,-15));
+ assert(!pf_cc_early_edge(830,844,20,-15));
+ assert(pf_cc_tap_end(2,2,.12));
+ assert(!pf_cc_tap_end(10,10,.12));
+ assert(!pf_cc_tap_end(2,2,.6));
+ puts("DockFit geometry + CCExit gesture/animation: 37 assertions passed");
 }
