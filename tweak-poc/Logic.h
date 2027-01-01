@@ -63,3 +63,8 @@ static inline bool pf_cc_early_edge(double startY,double height,double dx,double
 static inline bool pf_cc_tap_end(double dx,double dy,double elapsed) {
  return isfinite(dx)&&isfinite(dy)&&isfinite(elapsed)&&elapsed>=0&&elapsed<=.45&&hypot(dx,dy)<=10;
 }
+
+static inline double pf_cc_fade_seconds(double ms) {
+ if(!isfinite(ms)) return .16;
+ return fmin(500,fmax(50,ms))/1000;
+}

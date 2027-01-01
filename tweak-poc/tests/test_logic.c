@@ -41,5 +41,9 @@ int main(void) {
  assert(pf_cc_tap_end(2,2,.12));
  assert(!pf_cc_tap_end(10,10,.12));
  assert(!pf_cc_tap_end(2,2,.6));
- puts("DockFit geometry + CCExit gesture/animation: 37 assertions passed");
+ assert(fabs(pf_cc_fade_seconds(160)-.16)<1e-9);
+ assert(fabs(pf_cc_fade_seconds(0)-.05)<1e-9);
+ assert(fabs(pf_cc_fade_seconds(800)-.5)<1e-9);
+ assert(fabs(pf_cc_fade_seconds(NAN)-.16)<1e-9);
+ puts("DockFit geometry + CCExit gesture/animation: 41 assertions passed");
 }

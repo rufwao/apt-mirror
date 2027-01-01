@@ -11,6 +11,30 @@ static __weak UIViewController *activeOverlay;
 static BOOL tapEnabled=YES, swipeEnabled=YES, enabled=YES, diagnostics=YES, fastDismiss=NO;
 static double dismissDuration=.16;
 static NSInteger overlayPresentationState=0;
+static NSString *const CCPrefsDomain=@"com.rufwao.ccexit";
+static void CCLoadPrefs(void) {
+ CFPreferencesAppSynchronize((__bridge CFStringRef)CCPrefsDomain);
+ NSDictionary *file=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.rufwao.ccexit.plist"] ?: @{};
+ id (^value)(NSString *)=^id(NSString *key){
+  id v=CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key,(__bridge CFStringRef)CCPrefsDomain));
+  return v ?: file[key];
+ };
+ id v;
+ enabled=(v=value(@"Enabled"))?[v boolValue]:YES;
+ tapEnabled=(v=value(@"TapEnabled"))?[v boolValue]:YES;
+ swipeEnabled=(v=value(@"SwipeEnabled"))?[v boolValue]:YES;
+ diagnostics=(v=value(@"Diagnostics"))?[v boolValue]:YES;
+ fastDismiss=(v=value(@"NoAnimation"))?[v boolValue]:NO;
+ id ms=value(@"FadeMilliseconds");
+ id legacy=value(@"DismissDuration");
+ dismissDuration=[ms isKindOfClass:NSNumber.class]?pf_cc_fade_seconds([ms doubleValue]):
+ ([legacy isKindOfClass:NSNumber.class]?pf_cc_fade_seconds([legacy doubleValue]*1000):.16);
+}
+static void CCPrefsChanged(CFNotificationCenterRef center,void *observer,CFStringRef name,const void *object,CFDictionaryRef userInfo) {
+ (void)center; (void)observer; (void)name; (void)object; (void)userInfo;
+ dispatch_async(dispatch_get_main_queue(),^{CCLoadPrefs();});
+}
+
 static void CCLog(NSString *msg) {
  if(!diagnostics||!msg) return;
  static dispatch_queue_t logQueue; static dispatch_once_t once;
@@ -97,6 +121,32 @@ static BOOL CCHardControl(UIView *v,UIView *root) {
  }
  return NO;
 }
+static BOOL CCHomeSurfaceName(NSString *n) {
+ return [@[@"HUCCSmartGridView",@"HUCCSmartGridContentView",@"HUCCSmartGridContainerView",
+ @"HUGridView",@"HUGridCollectionView",@"HUQuickControlCollectionView",@"HUQuickControlContainerView",
+ @"HUCCSmartGridCollectionView",@"HUCCSmartGridContentContainerView",@"HUCCSmartGridScrollView",
+ @"HUGridLayoutView",@"HUHomeControlView"] containsObject:n];
+}
+static BOOL CCHomeBlank(UIView *hit,UIView *host,UIView *expanded,CGPoint point) {
+ if(!hit||!host||CCHardControl(hit,host)) return NO;
+ BOOL bare=[hit isMemberOfClass:UIView.class]||[hit isKindOfClass:UIVisualEffectView.class]||
+  CCHomeSurfaceName(NSStringFromClass(hit.class));
+ BOOL known=NO,large=NO;
+ for(UIView *p=hit;p&&p!=host;p=p.superview) {
+  NSString *n=NSStringFromClass(p.class);
+  if(CCHomeSurfaceName(n)) {
+   known=YES;
+   CGRect r=[p convertRect:p.bounds toView:host];
+   large|=r.size.width>=host.bounds.size.width*.65&&r.size.height>=host.bounds.size.height*.25;
+  }
+  if([p isKindOfClass:UICollectionView.class]) {
+   UICollectionView *c=(UICollectionView*)p;
+   if([c indexPathForItemAtPoint:[host convertPoint:point toView:c]]) return NO;
+  }
+ }
+ // Only recognised Home backgrounds (or their bare wrapper children), not controls.
+ return bare&&known&&(large||expanded!=nil);
+}
 static BOOL CCDirectBlank(UIView *v,UIView *root,UIView *expanded) {
  if(!v||CCHardControl(v,root)) return NO;
  NSString *n=NSStringFromClass(v.class);
@@ -172,10 +222,14 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
 -(BOOL)gestureRecognizer:(UIGestureRecognizer*)g shouldReceiveTouch:(UITouch*)t {
  UIView *root=self.root; UIWindow *host=self.host;
  if(g==self.tap) self.tapEligible=NO; else self.panEligible=NO;
- if(!root||!host||root.window!=host||host.hidden||self.busy||!CCVisible(CCController())) return NO;
+ if(!enabled||!root||!host||root.window!=host||host.hidden||self.busy||!CCVisible(CCController())) return NO;
  if(overlayPresentationState==0||overlayPresentationState==3) return NO;
- BOOL hard=CCHardControl(t.view,host);
- NSString *hit=NSStringFromClass(t.view.class);
+ CGPoint touchPoint=[t locationInView:host];
+ UIView *hitView=t.view;
+ // Before UIKit sendEvent, the touch's view may not yet be populated.
+ if(!hitView||hitView==host) hitView=[host hitTest:touchPoint withEvent:nil] ?: hitView;
+ BOOL hard=CCHardControl(hitView,host);
+ NSString *hit=NSStringFromClass(hitView.class);
  if(g==self.pan) {
   // At the home-bar edge, the upward swipe should dismiss the CC at *any* depth.
   // Don't wait for expansion detection or reject merely because the panel fills the screen.
@@ -194,18 +248,19 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
   if([n hasPrefix:@"HU"]||[n hasPrefix:@"FCUI"]||[n hasPrefix:@"MRU"]||[n hasPrefix:@"CCUI"]) expanded=presented.view;
  }
  BOOL outside=expanded&&!CGRectContainsPoint(expanded.bounds,[t locationInView:expanded]);
- BOOL interactive=CCInteractive(t.view,host);
- BOOL blank=CCDirectBlank(t.view,root,expanded);
- if(blank&&[t.view isKindOfClass:UICollectionView.class]) {
-  UICollectionView *collection=(UICollectionView*)t.view;
+ BOOL interactive=CCInteractive(hitView,host);
+ BOOL homeBlank=CCHomeBlank(hitView,host,expanded,touchPoint);
+ BOOL blank=CCDirectBlank(hitView,root,expanded)||homeBlank;
+ if(blank&&[hitView isKindOfClass:UICollectionView.class]) {
+  UICollectionView *collection=(UICollectionView*)hitView;
   // An actual accessory cell remains actionable even if the collection itself was hit.
-  if([collection indexPathForItemAtPoint:[t locationInView:collection]]) blank=NO;
+  if([collection indexPathForItemAtPoint:[host convertPoint:touchPoint toView:collection]]) blank=NO;
  }
  // A known blank background can already dismiss compact CC natively. This fallback
  // also handles Home details when the original expanded-container class is absent.
  // Actual sliders/buttons/cells always win.
  self.tapEligible=tapEnabled&&!hard&&((outside&&!interactive)||blank);
- CCLog([NSString stringWithFormat:@"tap %@ state=%ld expanded=%@ presented=%@ hit=%@ outside=%d interactive=%d blank=%d hard=%d",self.tapEligible?@"accepted":@"rejected",(long)overlayPresentationState,expanded?NSStringFromClass(expanded.class):@"none",presented?NSStringFromClass(presented.class):@"none",hit,outside,interactive,blank,hard]);
+ CCLog([NSString stringWithFormat:@"tap %@ state=%ld expanded=%@ presented=%@ hit=%@ outside=%d interactive=%d blank=%d hard=%d homeBlank=%d",self.tapEligible?@"accepted":@"rejected",(long)overlayPresentationState,expanded?NSStringFromClass(expanded.class):@"none",presented?NSStringFromClass(presented.class):@"none",hit,outside,interactive,blank,hard,homeBlank]);
  return self.tapEligible;
 }
 -(BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer*)g {
@@ -226,7 +281,7 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
 }
 -(void)close {
  UIWindow *host=self.host;
- if(self.busy||!self.root.window||self.root.window!=host||!CCVisible(CCController())||!CCCanDismiss(CCController())) return;
+ if(!enabled||self.busy||!self.root.window||self.root.window!=host||!CCVisible(CCController())||!CCCanDismiss(CCController())) return;
  self.busy=YES; self.rawTap=NO; self.rawPan=NO;
  NSUInteger token=++self.closeToken;
  if(fastDismiss) {if(!CCDismiss()) self.busy=NO; return;}
@@ -248,6 +303,15 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
   if(overlayPresentationState!=0&&CCVisible(CCController())) {
    if(!CCDismiss()) {[strong restoreVisuals]; return;}
   } else {[strong restoreVisuals]; return;}
+  // If the first call was consumed by a nested Home controller, the CC is
+  // still visible and not in the closing state. Retry once while invisible.
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.10*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+   CCExitTarget *again=weakSelf;
+   if(again&&again.closeToken==token&&again.visualActive&&overlayPresentationState!=0&&
+      overlayPresentationState!=3&&CCVisible(CCController())) {
+    CCLog(@"nested dismissal remained visible; retrying full exit once"); CCDismiss();
+   }
+  });
   // If a private controller does not report state=0, restore the window anyway.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
    CCExitTarget *again=weakSelf;
@@ -258,13 +322,13 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
 -(void)observeEvent:(UIEvent*)event {
  // Observe the originating CC window before native recognizers act. Do not consume
  // the event or suppress controls; the gesture recognizers remain a fallback.
- if(event.type!=UIEventTypeTouches||self.busy) return;
+ if(!enabled||event.type!=UIEventTypeTouches||self.busy) return;
  UIWindow *host=self.host; UIView *root=self.root;
  if(!root||root.window!=host||!CCVisible(CCController())||overlayPresentationState==0||overlayPresentationState==3) return;
  NSSet<UITouch*> *touches=event.allTouches;
  if(touches.count!=1) {self.rawTouch=nil; self.rawTap=NO; self.rawPan=NO; return;}
  UITouch *t=touches.anyObject;
- if(t.window!=host) return;
+ if(t.window&&t.window!=host) return;
  CGPoint point=[t locationInView:host];
  if(t.phase==UITouchPhaseBegan) {
   self.rawTouch=t; self.rawStart=point; self.rawTime=t.timestamp;
@@ -305,11 +369,11 @@ static void CCInstall(UIViewController *vc) {
  if(t) {t.root=root; return;}
  // Install on the CC window, so touches in the expanded overlay reach the recognizers.
  t=[CCExitTarget new]; t.root=root; t.host=window;
- if(tapEnabled) {
+ {
   t.tap=[[UITapGestureRecognizer alloc] initWithTarget:t action:@selector(tapped:)];
   t.tap.delegate=t; t.tap.cancelsTouchesInView=NO; t.tap.delaysTouchesBegan=NO; t.tap.delaysTouchesEnded=NO; [window addGestureRecognizer:t.tap];
  }
- if(swipeEnabled) {
+ {
   t.pan=[[UIPanGestureRecognizer alloc] initWithTarget:t action:@selector(panned:)];
   t.pan.delegate=t; t.pan.maximumNumberOfTouches=1; t.pan.cancelsTouchesInView=NO;
   t.pan.delaysTouchesBegan=NO; t.pan.delaysTouchesEnded=NO; [window addGestureRecognizer:t.pan];
@@ -320,7 +384,7 @@ static void CCInstall(UIViewController *vc) {
 %group CCExit
 %hook CCUIModularControlCenterOverlayViewController
 -(void)viewDidAppear:(BOOL)animated {
- %orig; CCLog(@"overlay viewDidAppear"); CCInstall((UIViewController*)self);
+ %orig; CCLoadPrefs(); CCLog(@"overlay viewDidAppear"); CCInstall((UIViewController*)self);
 }
 -(void)viewDidLayoutSubviews {
  %orig; CCInstall((UIViewController*)self);
@@ -343,19 +407,13 @@ static void CCInstall(UIViewController *vc) {
 %end
 %end
 %ctor {
- NSDictionary *p=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.rufwao.ccexit.plist"] ?: @{};
- enabled=p[@"Enabled"]?[p[@"Enabled"] boolValue]:YES;
- tapEnabled=p[@"TapEnabled"]?[p[@"TapEnabled"] boolValue]:YES;
- swipeEnabled=p[@"SwipeEnabled"]?[p[@"SwipeEnabled"] boolValue]:YES;
- diagnostics=p[@"Diagnostics"]?[p[@"Diagnostics"] boolValue]:YES;
- fastDismiss=p[@"NoAnimation"]?[p[@"NoAnimation"] boolValue]:NO;
- if([p[@"DismissDuration"] isKindOfClass:NSNumber.class]) {
-  double n=[p[@"DismissDuration"] doubleValue]; if(isfinite(n)) dismissDuration=fmin(.5,fmax(.05,n));
- }
- if(!enabled||NSProcessInfo.processInfo.operatingSystemVersion.majorVersion!=16) return;
+ CCLoadPrefs();
+ if(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion!=16) return;
+ CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),NULL,CCPrefsChanged,
+ CFSTR("com.rufwao.ccexit/preferences.changed"),NULL,CFNotificationSuspensionBehaviorDeliverImmediately);
  if(!NSClassFromString(@"CCUIModularControlCenterOverlayViewController"))
   dlopen("/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit",RTLD_LAZY|RTLD_LOCAL);
  if(NSClassFromString(@"CCUIModularControlCenterOverlayViewController")) {
-  %init(CCExit); CCLog(@"CCExit 0.1.0 loaded, overlay class found");
- } else CCLog(@"CCExit 0.1.0 loaded, overlay class missing");
+  %init(CCExit); CCLog(@"CCExit 0.1.1 loaded, overlay class found");
+ } else CCLog(@"CCExit 0.1.1 loaded, overlay class missing");
 }

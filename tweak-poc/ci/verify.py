@@ -4,6 +4,7 @@ root=Path(__file__).resolve().parents[1]
 dest=root.parent/"poc-debs"
 dest.mkdir(exist_ok=True)
 manifest=[]
+previous={e["name"]:e for e in json.loads((dest/"manifest.json").read_text())}
 for name in ("DockFit","CCExit"):
     files=list((root/name/"packages").glob("*.deb"))
     assert len(files)==1,(name,files)
@@ -12,7 +13,13 @@ for name in ("DockFit","CCExit"):
     pkg="com.rufwao."+name.lower()
     assert field("Package")==pkg and field("Architecture")=="iphoneos-arm64" and field("Name")==name
     ver=field("Version")
-    assert ver=="0.1.0",ver
+    assert ver=={"DockFit":"0.1.0","CCExit":"0.1.1"}[name],ver
+    if name=="DockFit":
+        entry=previous[name]
+        assert entry["version"]==ver
+        deb=dest/entry["file"]
+        assert hashlib.sha256(deb.read_bytes()).hexdigest()==entry["sha256"]
+
     with tempfile.TemporaryDirectory() as td:
         subprocess.run(["dpkg-deb","-x",str(deb),td],check=True)
         ext=Path(td)/"var/jb/Library/MobileSubstrate/DynamicLibraries"
@@ -24,7 +31,16 @@ for name in ("DockFit","CCExit"):
         converted=Path(td)/"filter.xml"
         subprocess.run(["plutil","-convert","xml1","-o",str(converted),str(filt)],check=True)
         assert plistlib.loads(converted.read_bytes())["Filter"]["Bundles"]==["com.apple.springboard"]
+        if name=="CCExit":
+            pref=Path(td)/"var/jb/Library/PreferenceLoader/Preferences/CCExit.plist"
+            spec=plistlib.loads(pref.read_bytes())
+            assert spec["entry"]=={"cell":"PSLinkCell","label":"CCExit"}
+            slider=next(x for x in spec["items"] if x.get("cell")=="PSSliderCell")
+            assert (slider["key"],slider["default"],slider["min"],slider["max"])==("FadeMilliseconds",160.,50.,500.)
+            assert "preferenceloader" in field("Depends")
         print(subprocess.check_output(["otool","-L",str(dylib)],text=True))
+    if name=="DockFit":
+        manifest.append(previous[name]); continue
     target=dest/(pkg+"_"+ver+"_iphoneos-arm64.deb")
     shutil.copyfile(deb,target)
     manifest.append({"name":name,"package":pkg,"version":ver,"file":target.name,"sha256":hashlib.sha256(target.read_bytes()).hexdigest(),"source_commit":os.environ["GITHUB_SHA"]})
