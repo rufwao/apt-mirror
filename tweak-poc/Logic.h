@@ -30,3 +30,15 @@ static inline bool pf_bottom_pan(double startY,double height,double dx,double dy
 static inline bool pf_cc_background_gesture(bool enabled, bool expanded, bool outside, bool interactive) {
  return enabled&&expanded&&outside&&!interactive;
 }
+
+static inline PFRect pf_intersect(PFRect a,PFRect b) {
+ if(!pf_valid(a)||!pf_valid(b)) return (PFRect){0,0,0,0};
+ double x=fmax(a.x,b.x),y=fmax(a.y,b.y);
+ double w=fmin(a.x+a.w,b.x+b.w)-x,h=fmin(a.y+a.h,b.y+b.h)-y;
+ return w>0&&h>0?(PFRect){x,y,w,h}:(PFRect){0,0,0,0};
+}
+
+static inline bool pf_bottom_pan_fast(double startY,double height,double dx,double dy) {
+ return isfinite(startY)&&isfinite(height)&&isfinite(dx)&&isfinite(dy)&&height>0&&
+ startY>=height-40&&startY<=height&&dy<=-35&&-dy>1.4*fabs(dx);
+}

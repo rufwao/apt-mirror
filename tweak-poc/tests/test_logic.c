@@ -20,5 +20,12 @@ int main(void) {
  assert(!pf_cc_background_gesture(true,true,false,false));
  assert(!pf_cc_background_gesture(true,true,true,true));
  assert(!pf_cc_background_gesture(false,true,true,false));
- puts("DockFit geometry + CCExit gesture: 16 assertions passed");
+ assert(pf_equal(pf_intersect((PFRect){-5,700,400,160},(PFRect){6,6,378,832}),(PFRect){6,700,378,138}));
+ assert(!pf_valid(pf_intersect((PFRect){0,0,10,10},(PFRect){20,20,10,10})));
+ assert(pf_equal(pf_intersect(both,(PFRect){0,0,200,200}),both));
+ assert(pf_bottom_pan_fast(830,844,8,-36));
+ assert(!pf_bottom_pan_fast(830,844,40,-36));
+ assert(!pf_bottom_pan_fast(780,844,0,-90));
+ assert(!pf_bottom_pan_fast(830,844,0,-20));
+ puts("DockFit geometry + CCExit gesture: 23 assertions passed");
 }

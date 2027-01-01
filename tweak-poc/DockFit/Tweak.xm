@@ -59,6 +59,23 @@ static void DFIcons(UIView *view,UIView *target,Class iconClass,PFRect *rect,NSU
  }
  for(UIView *v in view.subviews) DFIcons(v,target,iconClass,rect,depth+1,count);
 }
+// Find only actual Home Screen page indicators, excluding dock descendants.
+// All rectangles are converted to the background parent's coordinate system.
+static void DFDotLimit(UIView *v,UIView *dock,UIView *target,PFRect icons,PFRect proposed,double *limit,NSUInteger depth,NSUInteger *budget) {
+ if(!v||!*budget||depth>18||v.hidden||v.alpha<.01||v==dock) return;
+ --*budget;
+ NSString *name=NSStringFromClass(v.class);
+ if([v isKindOfClass:UIPageControl.class]||([name hasPrefix:@"SB"]&&[name containsString:@"PageControl"])) {
+  CGRect r=[v convertRect:v.bounds toView:target];
+  PFRect p=PF(r);
+  if(pf_valid(p)&&p.h<=64&&p.y+p.h/2<icons.y+icons.h/2&&
+     p.x<proposed.x+proposed.w&&p.x+p.w>proposed.x&&p.y+p.h+4>proposed.y&&p.y<icons.y+4)
+   *limit=fmax(*limit,p.y+p.h+4);
+  return;
+ }
+ if([name hasSuffix:@"IconView"]) return;
+ for(UIView *sub in v.subviews.reverseObjectEnumerator) DFDotLimit(sub,dock,target,icons,proposed,limit,depth+1,budget);
+}
 static NSDictionary *prefs;
 static void DFLoad() {
  prefs=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.rufwao.dockfit.plist"] ?: @{};
@@ -99,6 +116,23 @@ static void DFApply(UIView *dock) {
   DFNumber(@"Width",state.nativeFrame.size.width,20,500),
   DFNumber(@"Height",state.nativeFrame.size.height,20,500),
   DFNumber(@"OffsetX",0,-200,200),DFNumber(@"OffsetY",0,-300,300));
+ // Keep the 20/18pt padding wherever space permits, but trim overflowing edges
+ // rather than shifting the background off its icons.
+ UIWindow *window=dock.window;
+ if(DFNumber(@"ConstrainToScreen",1,0,1)) {
+  PFRect screen=PF([window convertRect:window.bounds toView:bg.superview]);
+  double inset=DFNumber(@"ScreenInset",6,0,20);
+  PFRect bounds={screen.x+inset,screen.y+inset,screen.w-2*inset,screen.h-2*inset};
+  if(pf_valid(bounds)) result=pf_intersect(result,bounds);
+ }
+ if(!manual&&count&&pf_valid(result)&&DFNumber(@"AvoidPageDots",1,0,1)) {
+  double top=result.y; NSUInteger budget=1400;
+  // Scan only when existing geometry is close to the Home Screen page controls.
+  DFDotLimit(window,dock,bg.superview,icons,result,&top,0,&budget);
+  if(top>result.y&&top<result.y+result.h) {
+   result.h-=top-result.y; result.y=top;
+  }
+ }
  if(!pf_valid(result)||result.w>dock.window.bounds.size.width+80||result.h>dock.window.bounds.size.height/2) return;
  CGRect target=CG(result);
  if(!pf_equal(PF(current),result)) bg.frame=target;
