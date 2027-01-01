@@ -36,6 +36,44 @@
       "license_file": "com.eevee.spotify-LICENSE.txt",
       "source_url": "https://github.com/SideloadLabs/EeveeSpotifyReincarnated/tree/741d761624f18db948d0f7fff11d8681d6712b31",
       "source_archive": "https://github.com/SideloadLabs/EeveeSpotifyReincarnated/archive/741d761624f18db948d0f7fff11d8681d6712b31.tar.gz"
+    },
+    {
+      "name": "DockFit (Experimental PoC)",
+      "package": "com.rufwao.dockfit",
+      "architecture": "iphoneos-arm64",
+      "upstream_version": "0.1.0~poc1",
+      "product_version": "0.1.0~poc1",
+      "version": "0.1.0~poc1",
+      "source_repo": "rufwao/apt-mirror",
+      "source_commit": "fd1b6631df6b4e98ed2160056c371291df47489d",
+      "deployment_commit": "fd1b6631df6b4e98ed2160056c371291df47489d",
+      "original_sha256": "85908d13896bc19af05597c26ec5440f52317432904c11a75a6a581b2d29b580",
+      "published_sha256": "85908d13896bc19af05597c26ec5440f52317432904c11a75a6a581b2d29b580",
+      "file": "debs/com.rufwao.dockfit_0.1.0~poc1_iphoneos-arm64.deb",
+      "metadata_repaired": false,
+      "license_file": "com.rufwao.dockfit-SOURCE-NOTICE.txt",
+      "source_url": "https://github.com/rufwao/apt-mirror/tree/fd1b6631df6b4e98ed2160056c371291df47489d/tweak-poc/DockFit",
+      "source_archive": "https://github.com/rufwao/apt-mirror/archive/fd1b6631df6b4e98ed2160056c371291df47489d.tar.gz",
+      "experimental": true
+    },
+    {
+      "name": "CCExit (Experimental PoC)",
+      "package": "com.rufwao.ccexit",
+      "architecture": "iphoneos-arm64",
+      "upstream_version": "0.1.0~poc1",
+      "product_version": "0.1.0~poc1",
+      "version": "0.1.0~poc1",
+      "source_repo": "rufwao/apt-mirror",
+      "source_commit": "fd1b6631df6b4e98ed2160056c371291df47489d",
+      "deployment_commit": "fd1b6631df6b4e98ed2160056c371291df47489d",
+      "original_sha256": "eb3429b2a7cfd01f311873fe9996fb4a8d988ee5db75596ebbaa103e5b30180e",
+      "published_sha256": "eb3429b2a7cfd01f311873fe9996fb4a8d988ee5db75596ebbaa103e5b30180e",
+      "file": "debs/com.rufwao.ccexit_0.1.0~poc1_iphoneos-arm64.deb",
+      "metadata_repaired": false,
+      "license_file": "com.rufwao.ccexit-SOURCE-NOTICE.txt",
+      "source_url": "https://github.com/rufwao/apt-mirror/tree/fd1b6631df6b4e98ed2160056c371291df47489d/tweak-poc/CCExit",
+      "source_archive": "https://github.com/rufwao/apt-mirror/archive/fd1b6631df6b4e98ed2160056c371291df47489d.tar.gz",
+      "experimental": true
     }
   ]
 }
