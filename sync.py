@@ -153,9 +153,11 @@ def sync(config, out, override=None, fixture=None):
             source_control=list(records(raw(config["source_repo"],src,"control")))[0]
             product=source_control["Version"]
             if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,4}",product): raise ValueError("unknown YouMod product version format")
-            m=re.fullmatch(r"(\d{4})\.(\d{2})\.(\d{2})-(\d+)",v)
+            m=re.fullmatch(r"(\d{4})\.(\d{1,2})\.(\d{1,2})-(\d+)",v)
             if not m: raise ValueError("unknown YouMod build number format")
-            expected_version=f"1:{product}+{m[1]}{m[2]}{m[3]}.{m[4]}"
+            # Upstream switched from 2026.12.31-1 to unpadded 2027.1.1-1.
+            date=datetime(int(m[1]),int(m[2]),int(m[3])).strftime("%Y%m%d")
+            expected_version=f"1:{product}+{date}.{m[4]}"
             text,n=re.subn(r"(?m)^Version: "+re.escape(v)+r"$","Version: "+expected_version,text)
             if n!=1: raise ValueError("original version mismatch")
             text,n=re.subn(r"(?m)^Name: YouMod$","Name: YouMod "+product,text)
