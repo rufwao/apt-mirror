@@ -182,6 +182,43 @@ def sync(config, out, override=None, fixture=None):
                 "source_archive":f"https://github.com/{config['source_repo']}/archive/{src}.tar.gz"}
 
 
+
+def local_poc(out):
+    # Binaries from the isolated macOS build, never from an arbitrary upload.
+    folder=Path("poc-debs")
+    path=folder/"manifest.json"
+    if not path.exists():
+        if folder.exists() and list(folder.glob("*.deb")):
+            raise ValueError("PoC DEBs present without validated build manifest")
+        return []
+    entries=json.loads(path.read_text())
+    expected={"com.rufwao.dockfit":"DockFit","com.rufwao.ccexit":"CCExit"}
+    if len(entries)!=len(expected) or {e["package"] for e in entries}!=set(expected):
+        raise ValueError("unexpected local PoC package list")
+    result=[]
+    for e in entries:
+        package=e["package"]; name=expected[package]; ver=e["version"]; sha=e["sha256"]; src=e["source_commit"]
+        if not VER.fullmatch(ver) or "~poc" not in ver or not re.fullmatch(r"[0-9a-f]{64}",sha) or not SHA.fullmatch(src):
+            raise ValueError("unexpected PoC version, hash or source")
+        filename=f"{package}_{ver}_iphoneos-arm64.deb"
+        if e["file"]!=filename: raise ValueError("unexpected PoC filename")
+        data=(folder/filename).read_bytes()
+        if len(data)>MAX_BYTES or digest(data)!=sha: raise ValueError("PoC DEB hash mismatch")
+        c=list(records(control_text(folder/filename)))[0]
+        if (c["Package"],c["Version"],c["Architecture"])!=(package,ver,"iphoneos-arm64"):
+            raise ValueError("incorrect PoC control metadata")
+        target=out/"debs"/filename
+        target.parent.mkdir(exist_ok=True); target.write_bytes(data)
+        notice=f"{package}-SOURCE-NOTICE.txt"
+        (out/notice).write_text("Experimental proof of concept. Compiled and package-validated; physical iPhone runtime not verified. Source: https://github.com/rufwao/apt-mirror/tree/"+src+"/tweak-poc/"+name+"\n")
+        result.append({"name":name+" (Experimental PoC)","package":package,"architecture":"iphoneos-arm64",
+                       "upstream_version":ver,"product_version":ver,"version":ver,"source_repo":"rufwao/apt-mirror",
+                       "source_commit":src,"deployment_commit":src,"original_sha256":sha,"published_sha256":sha,
+                       "file":str(target.relative_to(out)),"metadata_repaired":False,"license_file":notice,
+                       "source_url":f"https://github.com/rufwao/apt-mirror/tree/{src}/tweak-poc/{name}",
+                       "source_archive":f"https://github.com/rufwao/apt-mirror/archive/{src}.tar.gz","experimental":True})
+    return result
+
 def index(out, manifest):
     packages=subprocess.check_output(["dpkg-scanpackages","--multiversion","debs","/dev/null"],cwd=out)
     rows=list(records(packages))
@@ -207,7 +244,8 @@ def index(out, manifest):
     markup=["<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><h1>Personal APT mirror</h1>",
             "<p>Unofficial mirror; not affiliated with the original authors. Copy this page's URL into Sileo. Rootless only.</p>"]
     for m in manifest:
-        markup.append(f"<h2>{html.escape(m['name'])} {html.escape(m['version'])}</h2><p><a href='{html.escape(m['file'])}'>DEB</a> | <a href='{html.escape(m['source_url'])}'>Exact upstream source commit</a> | <a href='{html.escape(m['source_archive'])}'>Source archive</a> | <a href='{html.escape(m['license_file'])}'>GPL license</a></p>")
+        notice_label="PoC notice" if m.get("experimental") else "GPL license"
+        markup.append(f"<h2>{html.escape(m['name'])} {html.escape(m['version'])}</h2><p><a href='{html.escape(m['file'])}'>DEB</a> | <a href='{html.escape(m['source_url'])}'>Exact upstream source commit</a> | <a href='{html.escape(m['source_archive'])}'>Source archive</a> | <a href='{html.escape(m['license_file'])}'>{notice_label}</a></p>")
         if m["metadata_repaired"]: markup.append("<p>Metadata-only modification: repaired malformed dependency metadata when needed and set a product-first sortable version/name; original data archive unchanged.</p>")
     (out/"index.html").write_text("\n".join(markup)+"\n")
 
@@ -226,6 +264,7 @@ def main():
     for c in cfg["sources"]:
         fixture=json.loads(args.test_release_fixture.read_text()) if args.test_release_fixture and c["type"]=="github-release" else None
         manifest.append(sync(c,out,args.test_pinned,fixture))
+    manifest.extend(local_poc(out))
     state=Path("sync-state.json")
     if state.exists():
         old={m["package"]:m["version"] for m in json.loads(state.read_text())["packages"]}

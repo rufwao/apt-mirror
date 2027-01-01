@@ -1,6 +1,10 @@
 name: Sync rootless APT mirror
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Build experimental rootless tweaks"]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: '17 */6 * * *'
   push:
@@ -13,6 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   sync:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
