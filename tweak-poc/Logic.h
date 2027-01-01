@@ -1,0 +1,27 @@
+#pragma once
+#include <math.h>
+#include <stdbool.h>
+typedef struct { double x,y,w,h; } PFRect;
+static inline bool pf_valid(PFRect r) {
+ return isfinite(r.x)&&isfinite(r.y)&&isfinite(r.w)&&isfinite(r.h)&&r.w>0&&r.h>0;
+}
+static inline PFRect pf_union(PFRect a, PFRect b) {
+ if(!pf_valid(a)) return b;
+ if(!pf_valid(b)) return a;
+ double x=fmin(a.x,b.x), y=fmin(a.y,b.y);
+ return (PFRect){x,y,fmax(a.x+a.w,b.x+b.w)-x,fmax(a.y+a.h,b.y+b.h)-y};
+}
+static inline PFRect pf_fit(PFRect icons, PFRect native, bool manual,
+ double px,double py,double width,double height,double dx,double dy) {
+ if(!pf_valid(native)||(!manual&&!pf_valid(icons))) return native;
+ PFRect r=manual?(PFRect){native.x+(native.w-width)/2,native.y+(native.h-height)/2,width,height}:
+  (PFRect){icons.x-px,icons.y-py,icons.w+2*px,icons.h+2*py};
+ r.x+=dx; r.y+=dy; return pf_valid(r)?r:native;
+}
+static inline bool pf_equal(PFRect a,PFRect b) {
+ return fabs(a.x-b.x)<.25&&fabs(a.y-b.y)<.25&&fabs(a.w-b.w)<.25&&fabs(a.h-b.h)<.25;
+}
+static inline bool pf_bottom_pan(double startY,double height,double dx,double dy) {
+ return isfinite(startY)&&isfinite(height)&&isfinite(dx)&&isfinite(dy)&&height>0&&
+ startY>=height-40&&startY<=height&&dy<=-55&&-dy>1.6*fabs(dx);
+}

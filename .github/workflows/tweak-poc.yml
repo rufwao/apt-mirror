@@ -1,0 +1,77 @@
+name: Build experimental rootless tweaks
+on:
+  push:
+    branches: [main]
+    paths: ['tweak-poc/**', '.github/workflows/tweak-poc.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: custom-tweak-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host logic tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror tweak-poc/tests/test_logic.c -lm -o /tmp/poc-test
+          /tmp/poc-test
+      - name: Set up Theos and Xcode SDK
+        run: |
+          brew install ldid dpkg make
+          git init "$RUNNER_TEMP/theos"
+          git -C "$RUNNER_TEMP/theos" fetch --depth 1 https://github.com/theos/theos.git 5e6ac0e6ed91e00ad06f4a79764efeb47d5190af
+          git -C "$RUNNER_TEMP/theos" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/theos" submodule update --init --recursive --depth 1
+          mkdir -p "$RUNNER_TEMP/theos/sdks"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          ln -sfn "$sdk" "$RUNNER_TEMP/theos/sdks/iPhoneOS${sdk_version}.sdk"
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+          xcodebuild -version
+      - name: Compile and package two separate rootless DEBs
+        run: |
+          for name in DockFit CCExit; do
+            gmake -C "tweak-poc/$name" package FINALPACKAGE=1
+          done
+          python3 tweak-poc/ci/verify.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-poc-debs
+          path: poc-debs/
+          if-no-files-found: error
+  store:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-poc-debs
+          path: poc-debs/
+      - name: Store only successfully compiled PoC DEBs
+        run: |
+          python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          p=Path("poc-debs")
+          entries=json.loads((p/"manifest.json").read_text())
+          assert {e["package"] for e in entries}=={"com.rufwao.dockfit","com.rufwao.ccexit"}
+          for e in entries:
+              assert hashlib.sha256((p/e["file"]).read_bytes()).hexdigest()==e["sha256"]
+          PY
+          git add poc-debs/
+          git diff --staged --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Store independently built experimental DEBs'
+          git pull --rebase origin main
+          git push origin HEAD:main
