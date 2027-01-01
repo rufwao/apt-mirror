@@ -2,17 +2,17 @@
   {
     "name": "DockFit (Experimental PoC)",
     "package": "com.rufwao.dockfit",
-    "version": "0.1.0~poc2",
-    "file": "com.rufwao.dockfit_0.1.0~poc2_iphoneos-arm64.deb",
-    "sha256": "9594cdc5a40593a7ca3ff326545cd18edf2f2329fca34daff45b419855bbfc53",
-    "source_commit": "9f590837e32d4fcbc493c1f114684f1bea6798e5"
+    "version": "0.1.0~poc3",
+    "file": "com.rufwao.dockfit_0.1.0~poc3_iphoneos-arm64.deb",
+    "sha256": "de94e8c348a4346ea4165c8ffaa190891120166246a9c82aa20411ad941ead66",
+    "source_commit": "313d740f6d7d25b348b4a0c7ebd99577006b232b"
   },
   {
     "name": "CCExit (Experimental PoC)",
     "package": "com.rufwao.ccexit",
-    "version": "0.1.0~poc2",
-    "file": "com.rufwao.ccexit_0.1.0~poc2_iphoneos-arm64.deb",
-    "sha256": "921012ec0be8ab266cbd54336f26ad2281d0b67301109f8b48d4f953fe8f8fc8",
-    "source_commit": "9f590837e32d4fcbc493c1f114684f1bea6798e5"
+    "version": "0.1.0~poc3",
+    "file": "com.rufwao.ccexit_0.1.0~poc3_iphoneos-arm64.deb",
+    "sha256": "a487650a7d38d4592172c0db9a5ac7c5d57a433cf1672f8473d42bd55aa723f7",
+    "source_commit": "313d740f6d7d25b348b4a0c7ebd99577006b232b"
   }
 ]
