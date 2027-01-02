@@ -28,3 +28,10 @@ p=plistlib.loads((r/"prefs/Resources/Root.plist").read_bytes())
 assert not any(q.get("action")=="testTransparency" for q in p["items"])
 assert any(q.get("action")=="showDiagnostics" for q in p["items"])
 print("recovery structural guards passed")
+
+# Opening streams must always drain before the first GET, including input-before-output ordering.
+app=(r/'linkapp/main.m').read_text()
+assert 'self.inputOpen&&self.outputOpen)[self beginDrain]' in app
+assert 'BOOL preQuery=!self.started||self.draining||self.awaitingQueryWrite;' in app
+assert 'self.queryBytesRemaining=self.outbox.length+n' in app
+assert 'if(!self.queryBytesRemaining){self.awaitingQueryWrite=NO;[self armResponseTimer:self.ticket];}' in app

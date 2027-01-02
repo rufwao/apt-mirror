@@ -1,6 +1,6 @@
 Package: com.rufwao.xmcontrol
 Name: XMControl
-Version: 0.1.0~beta7
+Version: 0.1.0~beta8
 Architecture: iphoneos-arm
 Description: WF-1000XM4 control and battery integration (bounded companion communication and CC beta)
 Maintainer: rufwao

@@ -9,6 +9,7 @@ static bool begin(xm_link *l,xm_link_op op){
     l->op=op;l->partial=false;l->index=l->retries=0;l->ack=l->reply=l->done=l->mode_change_confirmed=false;
     return true;
 }
+void xm_link_start_iap(xm_link *l){if(l&&l->op==XM_LINK_INITIAL&&l->index==0&&!l->ack&&!l->reply){l->seq=1;l->iap_resync=true;}}
 bool xm_link_begin_read(xm_link *l){return begin(l,XM_LINK_READ);}
 bool xm_link_begin_mode(xm_link *l,xm_mode mode){
     if(mode!=XM_NC&&mode!=XM_TRANSPARENCY&&mode!=XM_OFF)return false;
@@ -90,6 +91,16 @@ static unsigned parse(xm_link *l,const xm_frame *f){
     if(l->op==XM_LINK_MODE&&l->index==2)l->mode_change_confirmed=ok&&l->mode==(int)l->requested_mode;
     return XM_LINK_UPDATE;
 }
+// Drain pre-existing iAP packets before the first GET. ACK only data;
+// never allow an old ACK or response to complete a new transaction.
+unsigned xm_link_drain_frame(xm_link *l,const xm_frame *f){
+    if(!l||!f||(f->type!=XM_DATA1&&f->type!=XM_DATA2))return 0;
+    unsigned e=XM_LINK_ACK;l->ack_seq=f->seq^1;
+    l->have_rx=true;l->last_rx=f->seq;
+    // Buffered RETs may predate this session; never publish them as fresh readings.
+    (void)f;
+    return e;
+}
 unsigned xm_link_frame(xm_link *l,const xm_frame *f){
     if(!l||!f)return 0;
     unsigned e=0;
@@ -100,7 +111,12 @@ unsigned xm_link_frame(xm_link *l,const xm_frame *f){
         }
     }else if(f->type==XM_DATA1||f->type==XM_DATA2){
         l->ack_seq=f->seq^1;e|=XM_LINK_ACK;
-        if(l->have_rx&&l->last_rx==f->seq)return e|XM_LINK_DUP;
+        if(l->have_rx&&l->last_rx==f->seq){
+            // During first protocol GET only, a stale queued DATA followed by
+            // a fresh differently typed protocol reply can reuse its bit.
+            // Never relax duplicate handling during a setting write.
+            if(!(l->op==XM_LINK_INITIAL&&l->index==0&&!l->reply&&matching(l,f)&&f->length==8))return e|XM_LINK_DUP;
+        }
         l->have_rx=true;l->last_rx=f->seq;
         if(f->type==XM_DATA1&&f->length>=2){
             if(!l->done&&matching(l,f)&&!l->reply){
@@ -120,11 +136,18 @@ unsigned xm_link_timeout(xm_link *l){
     // Do not retry a mode mutation blindly when ACK is lost. Release the
     // physical session, mark unknown, and require a fresh read on reconnect.
     if(writing(l)||l->op==XM_LINK_MODE)return fail(l);
+    if(l->op==XM_LINK_INITIAL&&l->index==0){
+        // EASession may retain the peer's previous alternating-bit state.
+        // A fresh iAP session starts with 1 in Sonitus; try the other bit
+        // exactly once for a harmless read, never for a mutation.
+        if(l->iap_resync){if(l->ack||l->reply)return fail(l);if(l->retries++==0){l->seq^=1;l->ack=l->reply=false;return XM_LINK_SEND;}}
+        else if(!l->ack&&l->retries++==0)return XM_LINK_SEND;
+        return fail(l);
+    }
     if(!l->ack){
         if(l->retries++==0)return XM_LINK_SEND;
         return fail(l);
     }
-    if(l->op==XM_LINK_INITIAL&&l->index==0)return fail(l);
     // Acked optional query timed out, keep last known values and move forward.
     l->partial=true;if((l->op==XM_LINK_INITIAL&&l->index==3)||(l->op==XM_LINK_READ&&l->index==2))l->mode=-1;
     return advance(l)|XM_LINK_UPDATE;

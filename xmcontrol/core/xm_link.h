@@ -15,10 +15,12 @@ typedef struct {
     unsigned left_serial,right_serial,case_serial,mode_serial,event_serial;
     unsigned unknown_layouts;
     uint8_t mode_payload[8];
-    bool payload_valid,mode_change_confirmed,partial;
+    bool payload_valid,mode_change_confirmed,partial,iap_resync;
     xm_mode requested_mode;
 } xm_link;
 void xm_link_init(xm_link *l);
+void xm_link_start_iap(xm_link *l);
+unsigned xm_link_drain_frame(xm_link *l,const xm_frame *f);
 bool xm_link_begin_read(xm_link *l);
 bool xm_link_begin_mode(xm_link *l,xm_mode target);
 size_t xm_link_query(const xm_link *l,uint8_t *out,size_t cap);

@@ -53,5 +53,23 @@ int main(void){
     xm_link_init(&l);ack(&l,1);reply(&l,1,init,sizeof init);ack(&l,0);reply(&l,0,lr,sizeof lr);ack(&l,1);reply(&l,1,cas,sizeof cas);ack(&l,0);reply(&l,0,mode,sizeof mode);
     assert(xm_link_begin_mode(&l,XM_OFF));ack(&l,1);reply(&l,1,mode,sizeof mode);
     assert(l.index==1);assert(xm_link_timeout(&l)&XM_LINK_ERROR&&l.retries==0&&!l.mode_change_confirmed);
+    // Fresh iAP: stale case RET precedes first handshake, and stale ACKs
+    // cannot acknowledge a GET not yet sent. Start with Sonitus-style bit 1.
+    xm_link_init(&l);xm_link_start_iap(&l);assert(l.seq==1&&l.iap_resync);
+    xm_frame stale=frame(XM_DATA1,0,cas,sizeof cas);
+    assert(xm_link_drain_frame(&l,&stale)==XM_LINK_ACK&&l.case_battery==-1&&!l.reply);
+    xm_frame oldAck=frame(XM_ACK,0,0,0);
+    assert(xm_link_drain_frame(&l,&oldAck)==0&&!l.ack);
+    assert(xm_link_timeout(&l)&XM_LINK_SEND&&l.seq==0&&l.retries==1&&!l.ack&&!l.reply);
+    assert(!(ack(&l,0)&XM_LINK_SEND)&&!l.ack);
+    assert(reply(&l,0,init,sizeof init)&XM_LINK_UPDATE&&l.reply); // same bit as drained RET, distinct protocol response
+    assert(ack(&l,1)&XM_LINK_SEND&&l.index==1);
+    assert(!xm_link_begin_mode(&l,XM_NC));
+    xm_link_init(&l);xm_link_start_iap(&l);assert(ack(&l,0)==0&&l.ack);
+    assert(xm_link_timeout(&l)&XM_LINK_ERROR); // do not resync without reply to an accepted GET
+    xm_link_init(&l);xm_link_start_iap(&l);reply(&l,0,init,sizeof init);
+    assert(xm_link_timeout(&l)&XM_LINK_ERROR); // missing ACK never authorizes writes
+    xm_link_init(&l);xm_link_start_iap(&l);assert(xm_link_timeout(&l)&XM_LINK_SEND);
+    assert(xm_link_timeout(&l)&XM_LINK_ERROR&&l.failed);
     puts("XM4 persistent link/verified-mode transaction tests passed");
 }
