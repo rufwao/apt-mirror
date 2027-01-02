@@ -1,0 +1,9 @@
+Package: com.rufwao.xmcontrol
+Name: XMControl
+Version: 0.1.0~beta1
+Architecture: iphoneos-arm
+Description: WF-1000XM4 control and battery integration (instrumented beta)
+Maintainer: rufwao
+Author: rufwao
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader, com.opa334.ccsupport, com.semvis.sonitus, firmware (>= 16.0)

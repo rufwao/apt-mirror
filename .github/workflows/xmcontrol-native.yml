@@ -1,0 +1,66 @@
+name: XMControl instrumented native build
+on:
+  push:
+    paths: ['xmcontrol/native/**','xmcontrol/prefs/**','xmcontrol/module/**','xmcontrol/layout/**','xmcontrol/core/**','xmcontrol/tests/**','xmcontrol/Makefile','xmcontrol/control','xmcontrol/XMControl.plist','.github/workflows/xmcontrol-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xmcontrol-native
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host protocol tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror xmcontrol/core/xm_core.c xmcontrol/tests/test_core.c -o /tmp/xmcontrol-test
+          /tmp/xmcontrol-test
+      - name: Set up pinned Theos, signed MacPorts tools and Xcode SDK
+        run: |
+          curl --fail --location --retry 2 https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg -o "$RUNNER_TEMP/MacPorts.pkg"
+          pkgutil --check-signature "$RUNNER_TEMP/MacPorts.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/MacPorts.pkg" -target /
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N -b install ldid dpkg gmake
+          echo "/opt/local/bin" >> "$GITHUB_PATH"
+          git init "$RUNNER_TEMP/theos"
+          git -C "$RUNNER_TEMP/theos" fetch --depth 1 https://github.com/theos/theos.git 5e6ac0e6ed91e00ad06f4a79764efeb47d5190af
+          git -C "$RUNNER_TEMP/theos" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/theos" submodule update --init --recursive --depth 1
+          mkdir -p "$RUNNER_TEMP/theos/sdks"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          ln -sfn "$sdk" "$RUNNER_TEMP/theos/sdks/iPhoneOS${sdk_version}.sdk"
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+      - name: Build rootless test package
+        run: gmake -C xmcontrol package FINALPACKAGE=1
+      - name: Verify DEB, filter, CC module and preferences
+        run: |
+          set -e
+          deb="$(find xmcontrol/packages -name '*.deb' | head -n1)"
+          test -n "$deb"
+          test "$(dpkg-deb -f "$deb" Package)" = "com.rufwao.xmcontrol"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "iphoneos-arm64"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/xmcontrol-package"
+          root="$RUNNER_TEMP/xmcontrol-package/var/jb/Library"
+          test -f "$root/MobileSubstrate/DynamicLibraries/XMControl.dylib"
+          test -f "$root/MobileSubstrate/DynamicLibraries/XMControl.plist"
+          test -f "$root/ControlCenter/Bundles/XMControlModule.bundle/XMControlModule"
+          test -f "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"
+          test -f "$root/PreferenceLoader/Preferences/XMControl.plist"
+          for bin in "$root/MobileSubstrate/DynamicLibraries/XMControl.dylib" "$root/ControlCenter/Bundles/XMControlModule.bundle/XMControlModule" "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"; do
+            lipo -verify_arch arm64 arm64e "$bin"
+            otool -L "$bin"
+          done
+          plutil -lint "$root/MobileSubstrate/DynamicLibraries/XMControl.plist" "$root/ControlCenter/Bundles/XMControlModule.bundle/Info.plist" "$root/PreferenceBundles/XMControlPrefs.bundle/Root.plist"
+          mkdir -p verified-xmcontrol
+          cp "$deb" verified-xmcontrol/
+          shasum -a 256 verified-xmcontrol/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xmcontrol-internal-device-probe
+          path: verified-xmcontrol/
+          if-no-files-found: error

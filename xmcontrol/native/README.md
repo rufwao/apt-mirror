@@ -1,0 +1,1 @@
+Native first-pass source. Current broker probes read-only Sony capability/battery/mode, widget adapter is observe-only, CC mode writes deliberately disabled until safe route/transport verification. No device installation until integrated UI and package build validation. Shared preferences and diagnostic reporting exist as source only; no claim that they run on iOS yet.
