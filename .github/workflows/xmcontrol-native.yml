@@ -1,7 +1,7 @@
 name: XMControl instrumented native build
 on:
   push:
-    paths: ['xmcontrol/native/**','xmcontrol/prefs/**','xmcontrol/module/**','xmcontrol/layout/**','xmcontrol/core/**','xmcontrol/tests/**','xmcontrol/Makefile','xmcontrol/control','xmcontrol/XMControl.plist','.github/workflows/xmcontrol-native.yml']
+    paths: ['xmcontrol/native/**','xmcontrol/prefs/**','xmcontrol/module/**','xmcontrol/linkapp/**','xmcontrol/layout/**','xmcontrol/core/**','xmcontrol/tests/**','xmcontrol/Makefile','xmcontrol/control','xmcontrol/XMControl.plist','.github/workflows/xmcontrol-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,8 @@ jobs:
           /tmp/xmcontrol-test
           cc -std=c11 -Wall -Wextra -Werror xmcontrol/tests/test_diag.c -o /tmp/xmcontrol-diag-test
           /tmp/xmcontrol-diag-test
+          cc -std=c11 -Wall -Wextra -Werror xmcontrol/core/xm_core.c xmcontrol/core/xm_link.c xmcontrol/tests/test_link.c -o /tmp/xmcontrol-link-test
+          /tmp/xmcontrol-link-test
           python3 xmcontrol/tests/test_recovery.py
       - name: Set up pinned Theos, signed MacPorts tools and Xcode SDK
         run: |
@@ -54,6 +56,13 @@ jobs:
           test -f "$root/ControlCenter/CCSupport_Providers/XMControlModule.bundle/XMControlModule"
           test -f "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"
           test -f "$root/PreferenceLoader/Preferences/XMControl.plist"
+          app="$RUNNER_TEMP/xmcontrol-package/var/jb/Applications/XMControlLink.app"
+          test -f "$app/XMControlLink"
+          test -f "$app/Info.plist"
+          lipo "$app/XMControlLink" -verify_arch arm64 arm64e
+          plutil -lint "$app/Info.plist"
+          dpkg-deb -e "$deb" "$RUNNER_TEMP/xmcontrol-control"
+          test -x "$RUNNER_TEMP/xmcontrol-control/postinst"
           for bin in "$root/MobileSubstrate/DynamicLibraries/XMControl.dylib" "$root/ControlCenter/CCSupport_Providers/XMControlModule.bundle/XMControlModule" "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"; do
             lipo "$bin" -verify_arch arm64 arm64e
             otool -L "$bin"
@@ -69,6 +78,10 @@ jobs:
           assert c["NSPrincipalClass"]=="XMControlProvider" and c["UIDeviceFamily"]==[1,2]
           assert c["CCSModuleSize"]["Portrait"]=={"Width":1,"Height":1}
           assert not (root/"ControlCenter/Bundles/XMControlModule.bundle").exists()
+          app=plistlib.loads((root.parent/"Applications/XMControlLink.app/Info.plist").read_bytes())
+          assert app["CFBundleIdentifier"]=="com.rufwao.xmcontrol.link"
+          assert set(app["UISupportedExternalAccessoryProtocols"])=={"jp.co.sony.songpal.mdr.link","jp.co.sony.songpal.mdr.link2"}
+          assert "external-accessory" in app["UIBackgroundModes"]
           PY
           mkdir -p verified-xmcontrol
           cp "$deb" verified-xmcontrol/

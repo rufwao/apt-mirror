@@ -7,5 +7,5 @@ XMControl_FILES = native/XMProbe.m native/XMShared.m core/xm_core.c
 XMControl_CFLAGS = -fobjc-arc
 XMControl_FRAMEWORKS = Foundation UIKit ExternalAccessory
 include $(THEOS_MAKE_PATH)/tweak.mk
-SUBPROJECTS += prefs module
+SUBPROJECTS += prefs module linkapp
 include $(THEOS_MAKE_PATH)/aggregate.mk

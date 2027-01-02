@@ -15,3 +15,5 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-pointer xmcontrol/core/xm_core.c xmcontrol/tests/test_core.c -o /tmp/xmcontrol-test
           /tmp/xmcontrol-test
+          cc -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-pointer xmcontrol/core/xm_core.c xmcontrol/core/xm_link.c xmcontrol/tests/test_link.c -o /tmp/xmcontrol-link-test
+          /tmp/xmcontrol-link-test

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.rufwao.xmcontrol.link</string>
+<key>CFBundleExecutable</key><string>XMControlLink</string>
+<key>CFBundleName</key><string>XMControl Link</string>
+<key>CFBundleDisplayName</key><string>XMControl Link</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>6</string>
+<key>MinimumOSVersion</key><string>16.0</string>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UISupportedExternalAccessoryProtocols</key><array><string>jp.co.sony.songpal.mdr.link2</string><string>jp.co.sony.songpal.mdr.link</string></array>
+<key>UIBackgroundModes</key><array><string>external-accessory</string></array>
+<key>NSBluetoothAlwaysUsageDescription</key><string>WF-1000XM4との接続および残量の読取に使用します。</string>
+</dict></plist>
