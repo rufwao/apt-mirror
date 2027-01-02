@@ -10,9 +10,9 @@
   {
     "name": "CCExit",
     "package": "com.rufwao.ccexit",
-    "version": "0.1.2",
-    "file": "com.rufwao.ccexit_0.1.2_iphoneos-arm64.deb",
-    "sha256": "d6fdb552a0aa4ad556387ab52fed4b28595a5597bf135c915f2da951ea280fa5",
-    "source_commit": "ab5a7036d3e258a834abab2a9a625f76bdf658cb"
+    "version": "0.1.3",
+    "file": "com.rufwao.ccexit_0.1.3_iphoneos-arm64.deb",
+    "sha256": "ac5899e7fbaec0179ed05aaeb3201c3afc34ee6a13a8b6e590431da943ce7a71",
+    "source_commit": "909e166ed51ae31b82673ca0a7d71b55eb64fd4b"
   }
 ]
