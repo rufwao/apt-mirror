@@ -1,0 +1,84 @@
+name: Build PhotoShuffleFix
+on:
+  push:
+    branches: [main]
+    paths: ['photo-shuffle/**', '.github/workflows/photo-shuffle.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-shuffle-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15-intel # Standard public runner; Apple Silicon pool currently capacity constrained
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host logic tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror photo-shuffle/tests/test_shuffle.c -o /tmp/shuffle-test
+          /tmp/shuffle-test
+      - name: Set up Theos and Xcode SDK
+        run: |
+          # Homebrew ceased Intel bottles in September 2026. Use signed MacPorts binaries.
+          curl --fail --location --retry 2 https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg -o "$RUNNER_TEMP/MacPorts.pkg"
+          pkgutil --check-signature "$RUNNER_TEMP/MacPorts.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/MacPorts.pkg" -target /
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N -b install ldid dpkg gmake
+          echo "/opt/local/bin" >> "$GITHUB_PATH"
+          export PATH="/opt/local/bin:$PATH"
+          command -v ldid dpkg-deb gmake
+          dpkg-deb --version
+          git init "$RUNNER_TEMP/theos"
+          git -C "$RUNNER_TEMP/theos" fetch --depth 1 https://github.com/theos/theos.git 5e6ac0e6ed91e00ad06f4a79764efeb47d5190af
+          git -C "$RUNNER_TEMP/theos" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/theos" submodule update --init --recursive --depth 1
+          mkdir -p "$RUNNER_TEMP/theos/sdks"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          ln -sfn "$sdk" "$RUNNER_TEMP/theos/sdks/iPhoneOS${sdk_version}.sdk"
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+          xcodebuild -version
+      - name: Compile and verify PhotoShuffleFix
+        run: |
+          gmake -C photo-shuffle package FINALPACKAGE=1
+          python3 photo-shuffle/verify.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-shuffle-debs
+          path: shuffle-debs/
+          if-no-files-found: error
+  store:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-shuffle-debs
+          path: shuffle-debs/
+      - name: Store only validated PhotoShuffleFix DEB
+        run: |
+          python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          p=Path("shuffle-debs")
+          entries=json.loads((p/"manifest.json").read_text())
+          assert {e["package"] for e in entries}=={"com.rufwao.photoshufflefix"}
+          for e in entries:
+              assert hashlib.sha256((p/e["file"]).read_bytes()).hexdigest()==e["sha256"]
+          PY
+          git add shuffle-debs/
+          git diff --staged --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Store verified PhotoShuffleFix DEB'
+          git pull --rebase origin main
+          git push origin HEAD:main

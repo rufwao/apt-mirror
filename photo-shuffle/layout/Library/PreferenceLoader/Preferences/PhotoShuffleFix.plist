@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>title</key>
+	<string>PhotoShuffleFix</string>
+	<key>entry</key>
+	<dict>
+		<key>cell</key>
+		<string>PSLinkCell</string>
+		<key>label</key>
+		<string>PhotoShuffleFix</string>
+	</dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>純正写真シャッフル</string>
+			<key>footerText</key>
+			<string>最初はOFFのまま動作確認してください。ONにすると既存の写真候補の順序だけをランダム化します。壁紙・集中モード設定は書き換えません。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.rufwao.photoshufflefix</string>
+			<key>key</key>
+			<string>Randomize</string>
+			<key>label</key>
+			<string>ランダム化する</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.rufwao.photoshufflefix/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>診断</string>
+			<key>footerText</key>
+			<string>写真や識別子を記録しないローカル診断。設定変更後は次回の写真切り替えから反映される設計です。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.rufwao.photoshufflefix</string>
+			<key>key</key>
+			<string>Diagnostics</string>
+			<key>label</key>
+			<string>診断ログを保存する</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.rufwao.photoshufflefix/preferences.changed</string>
+		</dict>
+	</array>
+</dict>
+</plist>

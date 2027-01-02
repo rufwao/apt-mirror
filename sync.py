@@ -185,16 +185,15 @@ def sync(config, out, override=None, fixture=None):
 
 
 
-def local_poc(out):
-    # Binaries from the isolated macOS build, never from an arbitrary upload.
-    folder=Path("poc-debs")
+def local_custom(out, folder, expected, source_root):
+    # Binaries from isolated macOS builds, never from an arbitrary upload.
+    folder=Path(folder)
     path=folder/"manifest.json"
     if not path.exists():
         if folder.exists() and list(folder.glob("*.deb")):
             raise ValueError("PoC DEBs present without validated build manifest")
         return []
     entries=json.loads(path.read_text())
-    expected={"com.rufwao.dockfit":"DockFit","com.rufwao.ccexit":"CCExit"}
     if len(entries)!=len(expected) or {e["package"] for e in entries}!=set(expected):
         raise ValueError("unexpected local PoC package list")
     result=[]
@@ -212,14 +211,19 @@ def local_poc(out):
         target=out/"debs"/filename
         target.parent.mkdir(exist_ok=True); target.write_bytes(data)
         notice=f"{package}-SOURCE-NOTICE.txt"
-        (out/notice).write_text("Early release. Compiled and package-validated; latest changes require physical-device validation. Source: https://github.com/rufwao/apt-mirror/tree/"+src+"/tweak-poc/"+name+"\n")
+        source_path=source_root.format(name=name)
+        (out/notice).write_text("Early release. Compiled and package-validated; latest changes require physical-device validation. Source: https://github.com/rufwao/apt-mirror/tree/"+src+"/"+source_path+"\n")
         result.append({"name":c["Name"] if c["Name"] in {name,name+" (Experimental PoC)"} else name,"package":package,"architecture":"iphoneos-arm64",
                        "upstream_version":ver,"product_version":ver,"version":ver,"source_repo":"rufwao/apt-mirror",
                        "source_commit":src,"deployment_commit":src,"original_sha256":sha,"published_sha256":sha,
                        "file":str(target.relative_to(out)),"metadata_repaired":False,"license_file":notice,
-                       "source_url":f"https://github.com/rufwao/apt-mirror/tree/{src}/tweak-poc/{name}",
+                       "source_url":f"https://github.com/rufwao/apt-mirror/tree/{src}/{source_path}",
                        "source_archive":f"https://github.com/rufwao/apt-mirror/archive/{src}.tar.gz","experimental":True})
     return result
+
+def local_poc(out):
+    return local_custom(out, "poc-debs", {"com.rufwao.dockfit":"DockFit","com.rufwao.ccexit":"CCExit"}, "tweak-poc/{name}") + local_custom(
+        out, "shuffle-debs", {"com.rufwao.photoshufflefix":"PhotoShuffleFix"}, "photo-shuffle")
 
 def index(out, manifest):
     packages=subprocess.check_output(["dpkg-scanpackages","--multiversion","debs","/dev/null"],cwd=out)

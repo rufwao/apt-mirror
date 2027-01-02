@@ -9,3 +9,5 @@ YouMod's known malformed Depends line is repaired only when that exact defect is
 
 ## Original tweaks: DockFit and CCExit
 Development, specifications, design decisions, device-test history and release instructions: [Developer handoff](docs/tweaks/README.md). Before modifying these tweaks, read [AGENTS.md](AGENTS.md). The original tweaks are built and published independently of the upstream mirror.
+
+PhotoShuffleFix is an independent iOS 16 rootless project; see [the design and testing guide](photo-shuffle/README.md). It leaves native wallpaper/Focus settings intact and starts in diagnostic mode.
