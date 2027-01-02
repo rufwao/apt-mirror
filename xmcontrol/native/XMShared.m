@@ -89,12 +89,12 @@ NSString *XMReport(void){
             }
         }if(found>=4)break;
     }if(!found)[r appendString:@"No readable marker.\n"];
-    NSDictionary *pending=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.beta4.pending.plist"];
+    NSDictionary *pending=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.beta5.pending.plist"];
     if([pending[@"phase"] isKindOfClass:NSString.class]&&[pending[@"time"] isKindOfClass:NSDate.class]) [r appendFormat:@"Recovery checkpoint: %@ at %@ (private operations blocked)\n",pending[@"phase"],pending[@"time"]];
     else [r appendString:@"Recovery checkpoint: clear\n"];
     NSDictionary *s=XMReadSnapshot();
     // Fixed-key allowlist: never include device identity, path or raw protocol contents.
-    if(s){for(NSString *k in @[@"schema",@"generation",@"timestamp",@"connected",@"accessoryReady",@"mode",@"modeConfirmed",@"routeReady",@"protocolSet",@"left",@"right",@"case",@"leftTime",@"rightTime",@"caseTime",@"sessionCount",@"sessionMilliseconds",@"tx",@"rx",@"timeouts",@"lastError",@"widgetEntries",@"widgetGeneration",@"checkpointPending",@"diagnosticComplete",@"targetConfirmed",@"versionKnown",@"sessionControllerPresent",@"retainedAccessory",@"sonyProtocol",@"sessionOpen",@"pendingWriteBytes",@"eaCount",@"eaSonyCount",@"eaModelMatches",@"retainedCurrentMatches",@"configuredXM4",@"modeRequested"]){
+    if(s){for(NSString *k in @[@"schema",@"generation",@"timestamp",@"connected",@"accessoryReady",@"mode",@"modeConfirmed",@"routeReady",@"protocolSet",@"left",@"right",@"case",@"leftTime",@"rightTime",@"caseTime",@"sessionCount",@"sessionMilliseconds",@"tx",@"rx",@"timeouts",@"lastError",@"widgetEntries",@"widgetGeneration",@"checkpointPending",@"diagnosticComplete",@"targetConfirmed",@"versionKnown",@"sessionControllerPresent",@"retainedAccessory",@"sonyProtocol",@"sessionOpen",@"pendingWriteBytes",@"eaCount",@"eaSonyCount",@"eaModelMatches",@"retainedCurrentMatches",@"configuredXM4",@"modeRequested",@"nativeRouteNameMatches",@"nativeRouteMACMatches",@"nativeRouteModesAdvertised",@"nativeCachedMode",@"modeRecheckEACount",@"modeRecheckIdentity",@"modeRecheckIdle",@"nativeSetterReturned"]){
         id v=s[k];if([v isKindOfClass:NSNumber.class]||[v isKindOfClass:NSDate.class])[r appendFormat:@"%@=%@\n",k,v];
     }for(NSString *k in @[@"sonitusVersion",@"diagnosticResult"]){id v=s[k];if([v isKindOfClass:NSString.class]&&[v length]<90)[r appendFormat:@"%@=%@\n",k,v];}}else [r appendString:@"Battery snapshot: unavailable; not proof of process injection failure.\n"];
     [r appendString:@"--- Local sanitized diagnostic events ---\n"];

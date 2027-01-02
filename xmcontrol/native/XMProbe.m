@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <CoreFoundation/CoreFoundation.h>
 #import <ExternalAccessory/ExternalAccessory.h>
 #import <objc/message.h>
 #import <notify.h>
@@ -11,7 +12,7 @@
 // Recovery build: no private API calls, framework loading, hooks, Bluetooth
 // listeners, widget injection, session opens or periodic jobs at startup.
 // All private calls below are restricted to deliberate Settings actions.
-static NSString *const XMCheckpointPath=@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.beta4.pending.plist";
+static NSString *const XMCheckpointPath=@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.beta5.pending.plist";
 static NSString *XMString(id x){return [x isKindOfClass:NSString.class]?x:nil;}
 static BOOL XMName(id x){
     NSString *s=XMString(x);if(!s.length)return NO;
@@ -62,41 +63,79 @@ static BOOL XMCheckpoint(NSString *phase){
     if(ok)chmod(XMCheckpointPath.fileSystemRepresentation,0600);
     return ok;
 }
-static BOOL XMCheckedObjectArg(id obj,SEL sel,NSUInteger count){
-    @try{NSMethodSignature *m=[obj methodSignatureForSelector:sel];return m&&m.numberOfArguments==count&&m.methodReturnType[0]=='@'&&[m getArgumentTypeAtIndex:2][0]=='@';}
-    @catch(__unused NSException *e){return NO;}
-}
-static id XMCreateSonitusPrefs(void){
-    Class c=NSClassFromString(@"HBPreferences");SEL init=NSSelectorFromString(@"initWithIdentifier:");
-    if(!c||![c instancesRespondToSelector:init])return nil;
-    @try{
-        id p=[c alloc];if(!XMCheckedObjectArg(p,init,3))return nil;
-        p=((id(*)(id,SEL,id))objc_msgSend)(p,init,@"com.semvis.sonituspreferences");
-        SEL reg=NSSelectorFromString(@"registerDefaults:");
-        NSMethodSignature *m=[p methodSignatureForSelector:reg];
-        if(!m||m.numberOfArguments!=3||m.methodReturnType[0]!='v'||[m getArgumentTypeAtIndex:2][0]!='@')return nil;
-        // Defaults from the pinned 1.0.7 and 1.1.0 sources. This affects only
-        // the new in-memory preference object, not persisted Sonitus settings.
-        ((void(*)(id,SEL,id))objc_msgSend)(p,reg,@{@"Enabled":@YES,@"HeadphonesName":@"WH-1000XM3",@"SonyWindReductionSupport":@YES,@"SonyNCValue":@0,@"SonyfocusOnVoiceNC":@NO,@"SonyFocusOnVoiceNC":@NO,@"SonyASMValue":@20,@"SonyFocusOnVoiceASM":@NO,@"WF1000XM5":@NO});
-        return p;
-    }@catch(__unused NSException *e){return nil;}
-}
-static id XMPreference(id p,NSString *key){
-    SEL s=NSSelectorFromString(@"objectForKey:");
-    if(!XMCheckedObjectArg(p,s,3))return nil;
-    @try{return ((id(*)(id,SEL,id))objc_msgSend)(p,s,key);}@catch(__unused NSException *e){return nil;}
+// Read the already-persisted configuration only. Cephei's initializer returns
+// a per-identifier singleton; constructing it again and casting an init-family
+// objc_msgSend is unsafe and can affect the original object's lifetime/defaults.
+static NSDictionary *XMReadSonitusConfig(void){
+    NSString *domain=@"com.semvis.sonituspreferences";
+    NSMutableDictionary *out=[NSMutableDictionary dictionary];
+    NSDictionary *disk=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.semvis.sonituspreferences.plist"];
+    for(NSString *key in @[@"HeadphonesName",@"Enabled"]){
+        id v=CFBridgingRelease(CFPreferencesCopyValue((__bridge CFStringRef)key,(__bridge CFStringRef)domain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost));
+        if(!v)v=disk[key];
+        if(v)out[key]=v;
+    }
+    return out;
 }
 static BOOL XMSonyProtocol(NSString *s){return [s isEqualToString:@"jp.co.sony.songpal.mdr.link"]||[s isEqualToString:@"jp.co.sony.songpal.mdr.link2"];}
-static BOOL XMModeSignature(id c,SEL s){
+static BOOL XMNativeModeSignature(id c,SEL s){
     @try{NSMethodSignature *m=[c methodSignatureForSelector:s];
-        return m&&m.numberOfArguments==6&&m.methodReturnType[0]=='v'&&[m getArgumentTypeAtIndex:2][0]=='@'&&[m getArgumentTypeAtIndex:3][0]=='@'&&strchr("Bc",[m getArgumentTypeAtIndex:4][0])&&[m getArgumentTypeAtIndex:5][0]=='@';
+        if(!m||m.numberOfArguments!=4||m.methodReturnLength!=1||!(m.methodReturnType[0]=='B'||m.methodReturnType[0]=='c')||[m getArgumentTypeAtIndex:2][0]!='@')return NO;
+        const char *arg=[m getArgumentTypeAtIndex:3];while(*arg&&strchr("rnNoORV",*arg))arg++;
+        return arg[0]=='^'&&arg[1]=='@';
     }@catch(__unused NSException *e){return NO;}
+}
+static NSString *const XMModeNC=@"AVOutputDeviceBluetoothListeningModeActiveNoiseCancellation";
+static NSString *const XMModeTransparency=@"AVOutputDeviceBluetoothListeningModeAudioTransparency";
+static NSString *const XMModeOff=@"AVOutputDeviceBluetoothListeningModeNormal";
+static NSInteger XMNativeModeValue(id value){
+    if([value isEqual:XMModeNC])return XM_NC;
+    if([value isEqual:XMModeTransparency])return XM_TRANSPARENCY;
+    if([value isEqual:XMModeOff])return XM_OFF;
+    return XM_MODE_UNKNOWN;
+}
+static BOOL XMNativeModesAdvertised(id route){
+    id v=XMGet(route,@"availableBluetoothListeningModes");
+    return [v isKindOfClass:NSArray.class]&&[v containsObject:XMModeNC]&&[v containsObject:XMModeTransparency]&&[v containsObject:XMModeOff];
+}
+static NSArray *XMContextRoutes(NSString *key){
+    id context=XMGet(NSClassFromString(@"AVOutputContext"),key);
+    if(!context)return @[];
+    NSMutableArray *out=[NSMutableArray array];
+    id devices=XMGet(context,@"outputDevices");
+    if([devices isKindOfClass:NSArray.class])for(id d in devices)if([out indexOfObjectIdenticalTo:d]==NSNotFound)[out addObject:d];
+    id primary=XMGet(context,@"outputDevice");
+    if(primary&&[out indexOfObjectIdenticalTo:primary]==NSNotFound)[out addObject:primary];
+    return out;
+}
+static NSString *XMMac(EAAccessory *a){
+    NSString *s=XMString(XMGet(a,@"macAddress"));
+    // Exact original Sonitus literal comparison. Never try KVC/memory or
+    // approximate matches when this private getter is unavailable.
+    return s.length>=12&&s.length<=20?s:nil;
+}
+static NSUInteger XMRouteOwnerCount(id route,NSArray *all){
+    NSString *identity=XMString(XMGet(route,@"ID"));if(!identity.length)return NSUIntegerMax;
+    NSUInteger matches=0;
+    for(EAAccessory *each in all){
+        if(![each isKindOfClass:EAAccessory.class])return NSUIntegerMax;
+        NSString *mac=XMMac(each);if(!mac.length)return NSUIntegerMax; // unknown owner: fail closed
+        if([identity containsString:mac])matches++;
+    }return matches;
+}
+static BOOL XMRouteMatches(id route,NSString *configured,EAAccessory *a){
+    if(!a||!configured.length||![XMString(XMGet(route,@"name")) isEqualToString:configured])return NO;
+    NSString *mac=XMMac(a),*identity=XMString(XMGet(route,@"ID"));
+    return mac.length&&identity.length&&[identity containsString:mac];
 }
 @interface XMControlBroker : NSObject
 @property(nonatomic,strong) NSMutableDictionary *snapshot;
 @property(nonatomic,strong) EAAccessory *verifiedAccessory;
 @property(nonatomic,copy) NSString *verifiedProtocol;
 @property(nonatomic,copy) NSString *verifiedVersion;
+@property(nonatomic,copy) NSString *verifiedRouteID;
+@property(nonatomic,copy) NSString *verifiedContextKey;
+@property(nonatomic,copy) NSString *verifiedConfiguredName;
 @property(nonatomic) NSTimeInterval verifiedAt;
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL modeRequested;
@@ -108,7 +147,8 @@ static BOOL XMModeSignature(id c,SEL s){
 -(void)testTransparency;
 @end
 @implementation XMControlBroker
-+(instancetype)shared{static XMControlBroker *b;static dispatch_once_t once;dispatch_once(&once,^{b=[self new];b.snapshot=[@{@"schema":@1,@"generation":@0,@"mode":@(XM_MODE_UNKNOWN),@"modeConfirmed":@NO,@"connected":@NO,@"routeReady":@NO,@"diagnosticComplete":@NO,@"modeRequested":@NO} mutableCopy];});return b;}
++(instancetype)shared{static XMControlBroker *b;static dispatch_once_t once;dispatch_once(&once,^{b=[self new];NSDictionary *prior=XMCheckpointExists()?XMReadSnapshot():nil;
+        b.snapshot=prior?[prior mutableCopy]:[@{@"schema":@1,@"generation":@0,@"mode":@(XM_MODE_UNKNOWN),@"modeConfirmed":@NO,@"connected":@NO,@"routeReady":@NO,@"diagnosticComplete":@NO,@"modeRequested":@NO} mutableCopy];});return b;}
 -(void)publish{
     self.snapshot[@"generation"]=@([self.snapshot[@"generation"] unsignedLongLongValue]+1);
     self.snapshot[@"timestamp"]=[NSDate date];
@@ -125,7 +165,10 @@ static BOOL XMModeSignature(id c,SEL s){
     self.busy=YES;return YES;
 }
 -(BOOL)stage:(NSString *)phase{
-    if(XMCheckpoint(phase))return YES;
+    // Save completed results BEFORE moving to the next checkpoint. On restart
+    // preserve this partial snapshot instead of overwriting it with defaults.
+    self.snapshot[@"checkpointPending"]=@YES;self.snapshot[@"timestamp"]=[NSDate date];
+    if(XMWriteSnapshot([self.snapshot copy])&&XMCheckpoint(phase))return YES;
     self.busy=NO;self.snapshot[@"diagnosticComplete"]=@NO;[self publish];return NO;
 }
 -(void)finish:(NSString *)result{
@@ -139,6 +182,7 @@ static BOOL XMModeSignature(id c,SEL s){
     if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self refresh];});return;}
     if(![self begin:@"version"]){XMRecord(@"guard",@"diagnostic-blocked",1);[self publish];return;}
     self.verifiedAccessory=nil;self.verifiedProtocol=nil;self.verifiedVersion=nil;self.verifiedAt=0;
+    self.verifiedRouteID=nil;self.verifiedContextKey=nil;self.verifiedConfiguredName=nil;
     self.snapshot[@"diagnosticComplete"]=@NO;self.snapshot[@"targetConfirmed"]=@NO;self.snapshot[@"connected"]=@NO;
     self.snapshot[@"accessoryReady"]=@NO;self.snapshot[@"routeReady"]=@NO;self.snapshot[@"modeConfirmed"]=@NO;
     self.snapshot[@"mode"]=@(XM_MODE_UNKNOWN);
@@ -168,45 +212,81 @@ static BOOL XMModeSignature(id c,SEL s){
         }
         self.snapshot[@"eaCount"]=@(all.count);self.snapshot[@"eaSonyCount"]=@(sony);self.snapshot[@"eaModelMatches"]=@(models);self.snapshot[@"retainedCurrentMatches"]=@(matched);
         self.snapshot[@"accessoryReady"]=@(matched==1);self.snapshot[@"connected"]=@(matched==1);
-        if(![self stage:@"sonitus-preferences"])return;
-        id prefs=XMCreateSonitusPrefs(),name=XMPreference(prefs,@"HeadphonesName"),enabled=XMPreference(prefs,@"Enabled");
-        BOOL prefTarget=XMName(name)&&[enabled isKindOfClass:NSNumber.class]&&[enabled boolValue];
+        if(![self stage:@"sonitus-config-read-only"])return;
+        NSDictionary *config=XMReadSonitusConfig();
+        NSString *name=XMString(config[@"HeadphonesName"]);id enabled=config[@"Enabled"];
+        BOOL prefTarget=XMName(name)&&(!enabled||([enabled isKindOfClass:NSNumber.class]&&[enabled boolValue]));
         self.snapshot[@"configuredXM4"]=@(prefTarget);
-        BOOL confirmed=matched==1&&prefTarget;
-        self.snapshot[@"targetConfirmed"]=@(confirmed);self.snapshot[@"diagnosticComplete"]=@YES;
-        if(confirmed){self.verifiedAccessory=current;self.verifiedProtocol=protocol;self.verifiedVersion=version;self.verifiedAt=NSProcessInfo.processInfo.systemUptime;}
-        [self finish:confirmed?@"target-confirmed":@"target-unconfirmed"];
+        // Route names and IDs are private, so store counts/booleans only.
+        // Even without current EA proof, record read-only route presence, but
+        // never call a setter (Sonitus may otherwise fall through to Soundcore).
+        NSArray *contexts=@[@"sharedSystemAudioContext",@"sharedAudioPresentationOutputContext",@"defaultSharedOutputContext"];
+        id route=nil;NSString *chosenContext=nil;NSMutableSet *seenIDs=[NSMutableSet set];
+        NSUInteger named=0,macMatched=0,advertised=0;
+        for(NSUInteger i=0;i<contexts.count;i++){
+            NSString *key=contexts[i];
+            if(![self stage:[NSString stringWithFormat:@"native-route-read-%lu",(unsigned long)i]])return;
+            for(id d in XMContextRoutes(key)){
+                NSString *rn=XMString(XMGet(d,@"name")),*identity=XMString(XMGet(d,@"ID"));
+                if(!XMName(rn)||!identity.length||[seenIDs containsObject:identity])continue;
+                [seenIDs addObject:identity];named++;
+                BOOL hasModes=XMNativeModesAdvertised(d);if(hasModes)advertised++;
+                if(matched==1&&prefTarget&&XMRouteMatches(d,name,current)&&XMRouteOwnerCount(d,all)==1){macMatched++;
+                    if(hasModes){route=d;chosenContext=key;}}
+            }
+            self.snapshot[@"nativeRouteNameMatches"]=@(named);self.snapshot[@"nativeRouteMACMatches"]=@(macMatched);self.snapshot[@"nativeRouteModesAdvertised"]=@(advertised);
+        }
+        BOOL confirmed=matched==1&&prefTarget&&macMatched==1&&route!=nil;
+        self.snapshot[@"targetConfirmed"]=@(confirmed);self.snapshot[@"routeReady"]=@(confirmed);self.snapshot[@"diagnosticComplete"]=@YES;
+        if(route){
+            if(![self stage:@"native-mode-read"])return;
+            self.snapshot[@"nativeCachedMode"]=@(XMNativeModeValue(XMGet(route,@"currentBluetoothListeningMode")));
+        }
+        if(confirmed){self.verifiedAccessory=current;self.verifiedProtocol=protocol;self.verifiedVersion=version;
+            self.verifiedContextKey=chosenContext;self.verifiedRouteID=XMString(XMGet(route,@"ID"));self.verifiedConfiguredName=name;self.verifiedAt=NSProcessInfo.processInfo.systemUptime;}
+        [self finish:confirmed?@"native-target-confirmed":@"native-target-unconfirmed"];
     }@catch(__unused NSException *e){self.snapshot[@"diagnosticComplete"]=@NO;[self finish:@"objective-c-exception"];}
 }
 -(void)testTransparency{
     if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self testTransparency];});return;}
     double elapsed=NSProcessInfo.processInfo.systemUptime-self.verifiedAt;
-    if(!xm_diag_precheck(XMVersionKnown(self.verifiedVersion),self.verifiedAccessory!=nil,self.modeRequested,self.busy||XMCheckpointExists(),elapsed)){XMRecord(@"guard",@"mode-test-precheck-blocked",1);return;}
+    if(!xm_diag_precheck(XMVersionKnown(self.verifiedVersion),self.verifiedAccessory!=nil,self.modeRequested,self.busy||XMCheckpointExists(),elapsed)){NSInteger reason=(!XMVersionKnown(self.verifiedVersion)?1:0)|(!self.verifiedAccessory?2:0)|(self.modeRequested?4:0)|(self.busy||XMCheckpointExists()?8:0)|(elapsed<15?16:0)|(elapsed>300?32:0);XMRecord(@"guard",@"mode-test-precheck-blocked",reason);return;}
     if(![self begin:@"mode-revalidate"])return;
     @try{
         id sc=XMGet(NSClassFromString(@"SessionController"),@"sharedController");
         id retained=XMGet(sc,@"accessory");NSString *protocol=XMString(XMGet(sc,@"protocolString"));
         NSNumber *open=XMBool(sc,@"sessionIsOpen"),*length=XMSize(sc,@"writeDataLength");
         EAAccessory *a=nil;NSUInteger matches=0;
-        for(EAAccessory *v in EAAccessoryManager.sharedAccessoryManager.connectedAccessories)
+        NSArray *all=EAAccessoryManager.sharedAccessoryManager.connectedAccessories;
+        if(![all isKindOfClass:NSArray.class])all=@[];
+        self.snapshot[@"modeRecheckEACount"]=@(all.count);
+        for(EAAccessory *v in all)
             if((v==self.verifiedAccessory||(v.connectionID&&v.connectionID==self.verifiedAccessory.connectionID))&&[v.protocolStrings containsObject:self.verifiedProtocol]){a=v;matches++;}
         BOOL identity=matches==1&&[retained isKindOfClass:EAAccessory.class]&&(retained==a||([retained connectionID]&&[retained connectionID]==a.connectionID))&&[protocol isEqualToString:self.verifiedProtocol];
         BOOL idle=open&&![open boolValue]&&length&&[length longValue]==0;
+        self.snapshot[@"modeRecheckIdentity"]=@(identity);self.snapshot[@"modeRecheckIdle"]=@(idle);
         if(!xm_diag_runtime_gate(identity,idle,XMVersionKnown(XMInstalledSonitusVersion()))){[self finish:@"mode-test-identity-or-idle-blocked"];return;}
-        if(![self stage:@"mode-preferences"])return;
-        id prefs=XMCreateSonitusPrefs();id enabled=XMPreference(prefs,@"Enabled");
-        if(!XMName(XMPreference(prefs,@"HeadphonesName"))||![enabled isKindOfClass:NSNumber.class]||![enabled boolValue]){[self finish:@"mode-test-preferences-blocked"];return;}
-        if(![self stage:@"mode-controller"])return;
-        id c=XMGet(NSClassFromString(@"SonyController"),@"sharedInstance");SEL s=NSSelectorFromString(@"setCurrentBluetoothListeningMode:forAccessory:v2:withPreferences:");
-        if(!XMModeSignature(c,s)){[self finish:@"mode-test-signature-blocked"];return;}
-        if(![self stage:@"mode-request-await-backend-timer"])return;
+        if(![self stage:@"mode-config-read-only"])return;
+        NSDictionary *config=XMReadSonitusConfig();NSString *name=XMString(config[@"HeadphonesName"]);id enabled=config[@"Enabled"];
+        if(!XMName(name)||![name isEqualToString:self.verifiedConfiguredName]||(enabled&&(![enabled isKindOfClass:NSNumber.class]||![enabled boolValue]))){[self finish:@"mode-test-config-blocked"];return;}
+        if(![self stage:@"mode-native-route-revalidate"])return;
+        id route=nil;NSUInteger found=0;
+        for(id d in XMContextRoutes(self.verifiedContextKey)){
+            if([XMString(XMGet(d,@"ID")) isEqualToString:self.verifiedRouteID]&&XMRouteMatches(d,name,a)&&XMRouteOwnerCount(d,all)==1&&XMNativeModesAdvertised(d)){route=d;found++;}
+        }
+        SEL s=NSSelectorFromString(@"setCurrentBluetoothListeningMode:error:");
+        if(found!=1||!XMNativeModeSignature(route,s)){[self finish:@"mode-test-native-route-blocked"];return;}
+        // Use the same AVOutputDevice hook that the native volume menu uses.
+        // Sonitus itself reads its original preferences and owns its transport.
+        if(![self stage:@"mode-native-setter-await-backend-timer"])return;
         self.modeRequested=YES;self.snapshot[@"modeRequested"]=@YES;
-        BOOL v2=[protocol hasSuffix:@"link2"];
-        ((void(*)(id,SEL,id,EAAccessory *,BOOL,id))objc_msgSend)(c,s,@"AVOutputDeviceBluetoothListeningModeAudioTransparency",a,v2,prefs);
-        self.snapshot[@"diagnosticResult"]=@"mode-requested-not-confirmed";[self publish];
+        NSError *__autoreleasing error=nil;
+        BOOL returned=((BOOL(*)(id,SEL,id,NSError *__autoreleasing *))objc_msgSend)(route,s,XMModeTransparency,&error);
+        self.snapshot[@"nativeSetterReturned"]=@(returned);
+        self.snapshot[@"diagnosticResult"]=returned?@"mode-requested-not-confirmed":@"native-setter-rejected";[self publish];
         // Keep the breadcrumb through Sonitus's asynchronous close timer.
         // Do not claim physical success: the tester must hear the transition.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,16*NSEC_PER_SEC),dispatch_get_main_queue(),^{[self finish:@"mode-request-returned-not-confirmed"];});
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,16*NSEC_PER_SEC),dispatch_get_main_queue(),^{[self finish:returned?@"mode-request-returned-not-confirmed":@"native-setter-rejected"];});
     }@catch(__unused NSException *e){[self finish:@"mode-test-objective-c-exception"];}
 }
 @end
