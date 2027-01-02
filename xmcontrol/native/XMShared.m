@@ -71,9 +71,27 @@ NSString *XMReport(void){
         [r appendFormat:@"%@: %@; principal=%@; controller=%@\n",path.lastPathComponent,info?@"readable":@"unavailable",info[@"NSPrincipalClass"]?:@"--",info[@"entry"][@"isController"]?:@"--"];
     }
     [r appendFormat:@"SpringBoard probe: %@\nWidget probe: %@\n",XMReadSignal(XM_SB_DIAG),XMReadSignal(XM_WIDGET_DIAG)];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    [r appendString:@"System Batteries extensions:\n"];
+    for(NSString *root in @[@"/Applications/Batteries.app/PlugIns",@"/System/Library/PrivateFrameworks/BatteryCenter.framework/PlugIns"]){
+        for(NSString *entry in [fm contentsOfDirectoryAtPath:root error:nil]){
+            if(![entry hasSuffix:@".appex"]||![entry.lowercaseString containsString:@"batter"])continue;
+            NSDictionary *d=[NSDictionary dictionaryWithContentsOfFile:[[root stringByAppendingPathComponent:entry] stringByAppendingPathComponent:@"Info.plist"]];
+            [r appendFormat:@"%@ executable=%@ bundle=%@\n",entry,d[@"CFBundleExecutable"]?:@"?",d[@"CFBundleIdentifier"]?:@"?"];
+        }
+    }
+    [r appendString:@"Widget local probe markers:\n"];NSUInteger found=0;
+    for(NSString *root in @[@"/var/mobile/Containers/Data/PluginKitPlugin",@"/var/mobile/Containers/Data/ExtensionKit"]){
+        for(NSString *d in [fm contentsOfDirectoryAtPath:root error:nil]){
+            NSString *path=[[root stringByAppendingPathComponent:d] stringByAppendingPathComponent:@"Library/Application Support/XMControl/widget-probe.plist"];
+            NSDictionary *mark=[NSDictionary dictionaryWithContentsOfFile:path];if([mark[@"flags"] isKindOfClass:NSNumber.class]&&[mark[@"time"] isKindOfClass:NSDate.class]){
+               [r appendFormat:@"flags=0x%08x time=%@\n",[mark[@"flags"] unsignedIntValue],mark[@"time"]];if(++found>=4)break;
+            }
+        }if(found>=4)break;
+    }if(!found)[r appendString:@"No readable marker.\n"];
     NSDictionary *s=XMReadSnapshot();
     // Fixed-key allowlist: never include device identity, path or raw protocol contents.
-    if(s){for(NSString *k in @[@"schema",@"generation",@"timestamp",@"connected",@"mode",@"modeConfirmed",@"routeReady",@"protocolSet",@"left",@"right",@"case",@"leftTime",@"rightTime",@"caseTime",@"sessionCount",@"sessionMilliseconds",@"tx",@"rx",@"timeouts",@"lastError",@"widgetEntries",@"widgetGeneration"]){
+    if(s){for(NSString *k in @[@"schema",@"generation",@"timestamp",@"connected",@"accessoryReady",@"mode",@"modeConfirmed",@"routeReady",@"protocolSet",@"left",@"right",@"case",@"leftTime",@"rightTime",@"caseTime",@"sessionCount",@"sessionMilliseconds",@"tx",@"rx",@"timeouts",@"lastError",@"widgetEntries",@"widgetGeneration"]){
         id v=s[k];if([v isKindOfClass:NSNumber.class]||[v isKindOfClass:NSDate.class])[r appendFormat:@"%@=%@\n",k,v];
     }}else [r appendString:@"Battery snapshot: unavailable; not proof of process injection failure.\n"];
     [r appendString:@"--- Local sanitized diagnostic events ---\n"];

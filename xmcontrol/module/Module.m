@@ -65,15 +65,18 @@ static NSString *batteryText(NSDictionary *s,NSString *k){
     NSDictionary *s=XMReadSnapshot()?:@{};NSDictionary *settings=XMSettings();
     NSInteger m=s[@"mode"]?[s[@"mode"] integerValue]:XM_MODE_UNKNOWN;
     self.collapsed.hidden=self.expanded;self.panel.hidden=!self.expanded;
-    self.collapsed.backgroundColor=[colorFor(m) colorWithAlphaComponent:([s[@"modeConfirmed"] boolValue]||m==XM_DISCONNECTED||m==XM_CONNECTING)?1.0:0.65];
-    self.collapsed.layer.cornerRadius=16;self.collapsed.tintColor=m==XM_TRANSPARENCY?UIColor.blackColor:UIColor.whiteColor;
+    self.view.backgroundColor=UIColor.clearColor;
+    self.collapsed.backgroundColor=UIColor.clearColor;self.collapsed.layer.cornerRadius=0;
+    // Native CCSupport platter owns the visible circle. Only color the glyph.
+    UIColor *glyphColor=m==XM_NC?UIColor.systemBlueColor:m==XM_WIND?UIColor.systemPurpleColor:m==XM_DISCONNECTED?UIColor.lightGrayColor:UIColor.whiteColor;
+    self.collapsed.tintColor=[glyphColor colorWithAlphaComponent:([s[@"modeConfirmed"] boolValue]||m==XM_DISCONNECTED||m==XM_CONNECTING)?1.0:0.85];
     UIImage *im=[UIImage systemImageNamed:glyphFor(m) withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightSemibold]];[self.collapsed setImage:im forState:UIControlStateNormal];
     self.collapsed.enabled=[settings[@"Enabled"] boolValue]&&[settings[@"CCEnabled"] boolValue];
     self.battery.hidden=![settings[@"ShowBattery"] boolValue];self.battery.text=[NSString stringWithFormat:@"L %@   R %@   Case %@",batteryText(s,@"left"),batteryText(s,@"right"),batteryText(s,@"case")];
     self.refresh.hidden=![settings[@"ShowRefresh"] boolValue];
     for(UIButton *b in self.choices){BOOL picked=(b.tag==m)||(b.tag==XM_NC&&m==XM_WIND);b.backgroundColor=picked?colorFor(m):UIColor.tertiarySystemFillColor;b.layer.cornerRadius=12;b.tintColor=picked&&m==XM_TRANSPARENCY?UIColor.blackColor:UIColor.labelColor;b.enabled=[settings[@"Enabled"] boolValue]&&[settings[@"CCEnabled"] boolValue]&&[settings[@"EnableProbe"] boolValue]&&[s[@"routeReady"] boolValue];}
     self.wind.enabled=NO;self.wind.on=m==XM_WIND; // Wind writes need runtime capability/layout confirmation.
-    self.note.text=![settings[@"EnableProbe"] boolValue]?@"設定で実機検証を有効にしてください":![s[@"connected"] boolValue]?@"未接続":![s[@"routeReady"] boolValue]?@"Sonitusの操作経路未確認":![s[@"modeConfirmed"] boolValue]?@"モード確認待ち":@"風低減の切替は検証待ち";
+    self.note.text=![settings[@"EnableProbe"] boolValue]?@"設定で実機検証を有効にしてください":![s[@"connected"] boolValue]?@"未接続":![s[@"accessoryReady"] boolValue]?@"接続済み・Sony通信待ち":![s[@"routeReady"] boolValue]?@"Sonitusの操作経路未確認":![s[@"modeConfirmed"] boolValue]?@"モード確認待ち":@"風低減の切替は検証待ち";
 }
 -(void)tap{invoke(@"tap",nil);[self redraw];}
 -(void)select:(UIButton *)b{invoke(@"select:",@(b.tag));}
