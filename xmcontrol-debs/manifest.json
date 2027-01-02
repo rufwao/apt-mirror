@@ -1,0 +1,9 @@
+[
+  {
+    "package": "com.rufwao.xmcontrol",
+    "version": "0.1.0~beta1",
+    "file": "com.rufwao.xmcontrol_0.1.0~beta1_iphoneos-arm64.deb",
+    "sha256": "ec6a59c5e2d0c9acad8e1254efe7cb78a3f312b903a5cd556c8b876e7c129693",
+    "source_commit": "2d638c4a3288c7e10961d7d290dae2d6ff34f20a"
+  }
+]
