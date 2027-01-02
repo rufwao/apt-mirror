@@ -1,13 +1,13 @@
 # 現在の進捗・検証記録
 
-更新: 2027-01-02。基準はDockFit 0.1.0 / CCExit 0.1.2。
+更新: 2027-01-02。基準はDockFit 0.1.0 / CCExit 0.1.3。
 
 ## 公開済みビルド
 
 | 名前 | Package | バージョン | ソースcommit |
 |---|---|---|---|
 | DockFit | com.rufwao.dockfit | 0.1.0 | 430754b85070cd005cc0aa618f38562138d3bcc9 |
-| CCExit | com.rufwao.ccexit | 0.1.2 | ab5a7036d3e258a834abab2a9a625f76bdf658cb |
+| CCExit | com.rufwao.ccexit | 0.1.3 | 909e166ed51ae31b82673ca0a7d71b55eb64fd4b |
 
 DockFit SHA256: `16a4b33c7f5fdb1e75de69bb14aa5298c28ffe69974f0025969061b36e96ff09`
 CCExit 0.1.2 SHA256: `d6fdb552a0aa4ad556387ab52fed4b28595a5597bf135c915f2da951ea280fa5`
@@ -46,3 +46,5 @@ CCExit 0.1.2 SHA256: `d6fdb552a0aa4ad556387ab52fed4b28595a5597bf135c915f2da951ea
 
 ## 0.1.3 QuickCC2再修正＋診断画面（未実機検証）
 0.1.2の実機報告（1/2 20:54 JST）：空白タップはまだ全閉鎖しない。上向きスワイプは閉じるが遅い純正アニメーション。現状の認識が実際のQuickCC2タッチ配送に追随していない可能性があるため、0.1.3では正確なクラスをUIKitのpresent時に記録しSpringBoardのイベント入口とCC windowで観測する。既存のジェスチャーは非QuickCC2のみに維持し、認識したリストの背景・下端に限定、実セル/スクロールを除外。設定から診断ログの表示・更新・共有を可能にする。実座標・Wi-Fi SSID・機器名・画面内容は記録しない。ビルド後、実機で検証する。
+
+0.1.3の[ビルド](https://github.com/rufwao/apt-mirror/actions/runs/53294033134)・[同期](https://github.com/rufwao/apt-mirror/actions/runs/53294680145)成功。60ホスト論理assert、arm64/arm64e・設定bundle/Root.plist・診断画面/共有ボタンの同梱、公開manifest・Packages・実ダウンロードDEB SHA256 `ac5899e7fbaec0179ed05aaeb3201c3afc34ee6a13a8b6e590431da943ce7a71` の一致、DockFitハッシュ維持を確認。ユーザーへ公開を通知済み。実機のQuickCC2操作・PreferenceLoader画面の表示は未確認。
