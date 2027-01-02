@@ -74,6 +74,25 @@
       "source_url": "https://github.com/rufwao/apt-mirror/tree/86b35140b2bbe2b918b4e2cf5378e0e058f8c80b/tweak-poc/CCExit",
       "source_archive": "https://github.com/rufwao/apt-mirror/archive/86b35140b2bbe2b918b4e2cf5378e0e058f8c80b.tar.gz",
       "experimental": true
+    },
+    {
+      "name": "PhotoShuffleFix",
+      "package": "com.rufwao.photoshufflefix",
+      "architecture": "iphoneos-arm64",
+      "upstream_version": "0.1.0~beta1",
+      "product_version": "0.1.0~beta1",
+      "version": "0.1.0~beta1",
+      "source_repo": "rufwao/apt-mirror",
+      "source_commit": "61de6fce84c202f5ff3748ee225098fe5fcbb23e",
+      "deployment_commit": "61de6fce84c202f5ff3748ee225098fe5fcbb23e",
+      "original_sha256": "40ea1ccdc04bf7149567e3470ebf764ecdb61bc389361237b4841f3608ca2c2c",
+      "published_sha256": "40ea1ccdc04bf7149567e3470ebf764ecdb61bc389361237b4841f3608ca2c2c",
+      "file": "debs/com.rufwao.photoshufflefix_0.1.0~beta1_iphoneos-arm64.deb",
+      "metadata_repaired": false,
+      "license_file": "com.rufwao.photoshufflefix-SOURCE-NOTICE.txt",
+      "source_url": "https://github.com/rufwao/apt-mirror/tree/61de6fce84c202f5ff3748ee225098fe5fcbb23e/photo-shuffle",
+      "source_archive": "https://github.com/rufwao/apt-mirror/archive/61de6fce84c202f5ff3748ee225098fe5fcbb23e.tar.gz",
+      "experimental": true
     }
   ]
 }
