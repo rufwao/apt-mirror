@@ -1,5 +1,5 @@
 #import <Foundation/Foundation.h>
-#define XM_VERSION @"0.1.0~beta1"
+#define XM_VERSION @"0.1.0~beta2"
 #define XM_PREF_CHANGED "com.rufwao.xmcontrol.preferences.changed"
 #define XM_REFRESH_REQUEST "com.rufwao.xmcontrol.refresh"
 #define XM_SNAPSHOT_CHANGED "com.rufwao.xmcontrol.snapshot.changed"

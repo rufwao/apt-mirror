@@ -3,19 +3,8 @@
 #import "../native/XMShared.h"
 #import "../core/xm_core.h"
 
-// Only public UIKit for our custom content. The host uses these runtime protocols.
-@protocol CCUIContentModuleContentViewController <NSObject>
-@optional
-@property(nonatomic,readonly) CGFloat preferredExpandedContentHeight;
-@property(nonatomic,readonly) CGFloat preferredExpandedContentWidth;
-@property(nonatomic,readonly) BOOL providesOwnPlatter;
--(void)willTransitionToExpandedContentMode:(BOOL)expanded;
-@end
-@protocol CCUIContentModule <NSObject>
-@property(nonatomic,readonly) UIViewController<CCUIContentModuleContentViewController> *contentViewController;
-@optional
-@property(nonatomic,readonly) UIViewController *backgroundViewController;
-@end
+// Use the actual Theos ControlCenterUIKit protocol declarations.
+#import <ControlCenterUIKit/CCUIContentModule-Protocol.h>
 static id broker(void){Class c=NSClassFromString(@"XMControlBroker");SEL s=NSSelectorFromString(@"shared");return c&&[c respondsToSelector:s]?((id(*)(id,SEL))objc_msgSend)(c,s):nil;}
 static void invoke(NSString *name,id arg){id b=broker();SEL s=NSSelectorFromString(name);if(!b||![b respondsToSelector:s])return;if(arg)((void(*)(id,SEL,id))objc_msgSend)(b,s,arg);else ((void(*)(id,SEL))objc_msgSend)(b,s);}
 static UIColor *colorFor(NSInteger m){
@@ -98,4 +87,36 @@ static NSString *batteryText(NSDictionary *s,NSString *k){
 -(instancetype)init{if((self=[super init]))_controller=[XMContentController new];return self;}
 -(UIViewController<CCUIContentModuleContentViewController> *)contentViewController{return self.controller;}
 -(UIViewController *)backgroundViewController{return nil;}
+@end
+
+/* CCSupport provider, same single module identifier as beta1.
+   This bypasses the undocumented direct-bundle metadata discovery path.
+   Provider registration is used by CCNoiseControl and documented in CCSupport. */
+@interface XMControlProvider : NSObject
+@property(nonatomic,strong) XMControlModule *module;
+-(UIImage *)renderedIcon:(UIImage *)symbol;
+@end
+@implementation XMControlProvider
+-(NSUInteger)numberOfProvidedModules{return 1;}
+-(NSString *)identifierForModuleAtIndex:(NSUInteger)i{return i==0?@"com.rufwao.xmcontrol.module":nil;}
+-(id)moduleInstanceForModuleIdentifier:(NSString *)ident{
+    if(![ident isEqualToString:@"com.rufwao.xmcontrol.module"])return nil;
+    if(!_module)_module=[XMControlModule new];
+    return _module;
+}
+-(NSString *)displayNameForModuleIdentifier:(NSString *)ident{return [ident isEqualToString:@"com.rufwao.xmcontrol.module"]?@"XMControl":nil;}
+-(UIImage *)settingsIconForModuleIdentifier:(NSString *)ident{
+    if(![ident isEqualToString:@"com.rufwao.xmcontrol.module"])return nil;
+    UIImage *symbol=[UIImage systemImageNamed:@"headphones" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:21 weight:UIImageSymbolWeightSemibold]];
+    return [self renderedIcon:symbol];
+}
+-(UIImage *)renderedIcon:(UIImage *)symbol{
+    UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30,30)];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx){
+        [UIColor.clearColor setFill];UIRectFill(CGRectMake(0,0,30,30));
+        UIImage *glyph=[symbol imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+        [glyph drawInRect:CGRectMake(4,4,22,22)];
+    }];
+}
+-(NSSet *)supportedDeviceFamiliesForModuleWithIdentifier:(NSString *)ident{return [NSSet setWithObjects:@1,@2,nil];}
 @end

@@ -48,14 +48,25 @@ jobs:
           root="$RUNNER_TEMP/xmcontrol-package/var/jb/Library"
           test -f "$root/MobileSubstrate/DynamicLibraries/XMControl.dylib"
           test -f "$root/MobileSubstrate/DynamicLibraries/XMControl.plist"
-          test -f "$root/ControlCenter/Bundles/XMControlModule.bundle/XMControlModule"
+          test -f "$root/ControlCenter/CCSupport_Providers/XMControlModule.bundle/XMControlModule"
           test -f "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"
           test -f "$root/PreferenceLoader/Preferences/XMControl.plist"
-          for bin in "$root/MobileSubstrate/DynamicLibraries/XMControl.dylib" "$root/ControlCenter/Bundles/XMControlModule.bundle/XMControlModule" "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"; do
+          for bin in "$root/MobileSubstrate/DynamicLibraries/XMControl.dylib" "$root/ControlCenter/CCSupport_Providers/XMControlModule.bundle/XMControlModule" "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"; do
             lipo "$bin" -verify_arch arm64 arm64e
             otool -L "$bin"
           done
-          plutil -lint "$root/MobileSubstrate/DynamicLibraries/XMControl.plist" "$root/ControlCenter/Bundles/XMControlModule.bundle/Info.plist" "$root/PreferenceBundles/XMControlPrefs.bundle/Root.plist"
+          plutil -lint "$root/MobileSubstrate/DynamicLibraries/XMControl.plist" "$root/ControlCenter/CCSupport_Providers/XMControlModule.bundle/Info.plist" "$root/PreferenceBundles/XMControlPrefs.bundle/Root.plist" "$root/PreferenceLoader/Preferences/XMControl.plist"
+          python3 - "$root" <<'PY'
+          import plistlib,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); load=lambda p: plistlib.loads((root/p).read_bytes())
+          p=load("PreferenceLoader/Preferences/XMControl.plist")["entry"]
+          assert p["isController"] is True and p["bundle"]=="XMControlPrefs" and p["detail"]=="XMRootListController"
+          c=load("ControlCenter/CCSupport_Providers/XMControlModule.bundle/Info.plist")
+          assert c["NSPrincipalClass"]=="XMControlProvider" and c["UIDeviceFamily"]==[1,2]
+          assert c["CCSModuleSize"]["Portrait"]=={"Width":1,"Height":1}
+          assert not (root/"ControlCenter/Bundles/XMControlModule.bundle").exists()
+          PY
           mkdir -p verified-xmcontrol
           cp "$deb" verified-xmcontrol/
           shasum -a 256 verified-xmcontrol/*.deb

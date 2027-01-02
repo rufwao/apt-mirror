@@ -65,6 +65,11 @@ static NSString *XMReadSignal(const char *name){
 NSString *XMReport(void){
     NSMutableString *r=[NSMutableString stringWithFormat:@"XMControl %@\nReport: %@\n",XM_VERSION,[NSDate date]];
     [r appendFormat:@"Settings: %@\n",XMSettings()];
+    [r appendString:@"Registration files:\n"];
+    for(NSString *path in @[@"/var/jb/Library/PreferenceLoader/Preferences/XMControl.plist",@"/var/jb/Library/PreferenceBundles/XMControlPrefs.bundle/Info.plist",@"/var/jb/Library/ControlCenter/CCSupport_Providers/XMControlModule.bundle/Info.plist"]){
+        NSDictionary *info=[NSDictionary dictionaryWithContentsOfFile:path];
+        [r appendFormat:@"%@: %@; principal=%@; controller=%@\n",path.lastPathComponent,info?@"readable":@"unavailable",info[@"NSPrincipalClass"]?:@"--",info[@"entry"][@"isController"]?:@"--"];
+    }
     [r appendFormat:@"SpringBoard probe: %@\nWidget probe: %@\n",XMReadSignal(XM_SB_DIAG),XMReadSignal(XM_WIDGET_DIAG)];
     NSDictionary *s=XMReadSnapshot();
     // Fixed-key allowlist: never include device identity, path or raw protocol contents.
