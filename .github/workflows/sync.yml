@@ -9,7 +9,7 @@ on:
     - cron: '17 */6 * * *'
   push:
     branches: [main]
-    paths: ['sync.py', 'sources.json', '.github/workflows/sync.yml']
+    paths: ['sync.py', 'youmod_changelog.py', 'test_youmod_changelog.py', 'sources.json', '.github/workflows/sync.yml']
 permissions:
   contents: read
 concurrency:
@@ -31,6 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python3 -m unittest test_youmod_changelog
           python3 sync.py
           python3 -c 'import json; print("manifest="+json.dumps(json.load(open("site/manifest.json")),separators=(",",":")))' >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@v5

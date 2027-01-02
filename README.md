@@ -11,3 +11,6 @@ YouMod's known malformed Depends line is repaired only when that exact defect is
 Development, specifications, design decisions, device-test history and release instructions: [Developer handoff](docs/tweaks/README.md). Before modifying these tweaks, read [AGENTS.md](AGENTS.md). The original tweaks are built and published independently of the upstream mirror.
 
 PhotoShuffleFix is an independent iOS 16 rootless project; see [the design and testing guide](photo-shuffle/README.md). It leaves native wallpaper/Focus settings intact and starts in diagnostic mode.
+
+## YouMod nightly changelog
+Sileo native details and changelog are generated from the exact source commits of consecutive published YouMod builds; the last nine entries are retained in sync-state.json. Same-source rebuilds, documentation-only, build/packaging/auxiliary-tool changes, implementation/configuration changes and unavailable comparisons are distinguished in Japanese. Original commit summaries are shown as plain labels; no API or AI translation is required. The package binary and sortable version are unchanged. This is a source-difference indicator, not a device-test result. The first comparison is seeded from the previous recorded 2026.12.31-1 publication.

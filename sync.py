@@ -4,6 +4,7 @@ import argparse, bz2, gzip, hashlib, html, io, json, lzma, os, re, subprocess, t
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path, PurePosixPath
+import youmod_changelog
 from urllib.request import Request, urlopen
 
 SHA = re.compile(r"^[a-f0-9]{40}$")
@@ -225,8 +226,10 @@ def local_poc(out):
     return local_custom(out, "poc-debs", {"com.rufwao.dockfit":"DockFit","com.rufwao.ccexit":"CCExit"}, "tweak-poc/{name}") + local_custom(
         out, "shuffle-debs", {"com.rufwao.photoshufflefix":"PhotoShuffleFix"}, "photo-shuffle")
 
-def index(out, manifest):
+def index(out, manifest, previous_youmod=None):
     packages=subprocess.check_output(["dpkg-scanpackages","--multiversion","debs","/dev/null"],cwd=out)
+    depiction_url=youmod_changelog.prepare(out,manifest,previous_youmod,read_url)
+    packages=youmod_changelog.add_index_field(packages,depiction_url)
     rows=list(records(packages))
     if len(rows)!=len(manifest): raise ValueError("wrong package count")
     for m in manifest:
@@ -272,11 +275,13 @@ def main():
         manifest.append(sync(c,out,args.test_pinned,fixture))
     manifest.extend(local_poc(out))
     state=Path("sync-state.json")
+    previous={}
     if state.exists():
-        old={m["package"]:m["version"] for m in json.loads(state.read_text())["packages"]}
+        previous={m["package"]:m for m in json.loads(state.read_text())["packages"]}
+        old={k:m["version"] for k,m in previous.items()}
         for m in manifest:
             if m["package"] in old:
                 subprocess.run(["dpkg","--compare-versions",m["version"],"ge",old[m["package"]]],check=True)
-    index(out,manifest)
+    index(out,manifest,previous.get(youmod_changelog.PACKAGE))
     print(json.dumps(manifest,indent=2))
 if __name__=="__main__": main()
