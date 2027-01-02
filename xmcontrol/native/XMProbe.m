@@ -297,7 +297,7 @@ static BOOL XMRouteMatches(id route,NSString *configured,EAAccessory *a){
 // Explicit-only single attempt, no pairing change, reconnect-all or guessed mask.
 static NSString *const XMServicePending=@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.beta7.service.pending.plist";
 static BOOL XMServiceCheckpoint(NSString *phase){
-    return [@{@"phase":phase,@"time":[NSDate date]} writeToFile:XMServicePending atomically:YES];
+    BOOL ok=[@{@"phase":phase,@"time":[NSDate date]} writeToFile:XMServicePending atomically:YES];return ok&&chmod(XMServicePending.fileSystemRepresentation,0600)==0;
 }
 static NSNumber *XMUnsigned(id o,NSString *name){
     @try{SEL sel=NSSelectorFromString(name);NSMethodSignature *m=[o methodSignatureForSelector:sel];
@@ -313,6 +313,7 @@ static NSNumber *XMServiceSupported(id d){
         return @(((BOOL(*)(id,SEL,unsigned int))objc_msgSend)(d,sel,0x80));
     }@catch(__unused NSException *e){return nil;}
 }
+static NSString *XMNormalizedMAC(id value){if(![value isKindOfClass:NSString.class])return nil;NSString *s=[[[value uppercaseString] stringByReplacingOccurrencesOfString:@":" withString:@""] stringByReplacingOccurrencesOfString:@"-" withString:@""];if(s.length!=12||[s rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEF"] invertedSet]].location!=NSNotFound||[s isEqual:@"000000000000"]||[s isEqual:@"020000000000"])return nil;return s;}
 static BOOL XMServiceWakeDone=NO;
 static void XMServiceRequest(void){
     static NSString *previousID;
@@ -320,7 +321,7 @@ static void XMServiceRequest(void){
     if(!XMLinkID(rid)||[rid isEqual:previousID]||!XMLinkRecent(q[@"time"],6)||![@[@"sample",@"wake"] containsObject:op])return;
     previousID=rid;
     NSMutableDictionary *out=[@{@"schema":@1,@"id":rid,@"time":[NSDate date],@"proofReady":@NO} mutableCopy];
-    if([NSFileManager.defaultManager fileExistsAtPath:XMServicePending]){out[@"wakeResult"]=@"checkpoint-blocked";XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES);return;}
+    if(XMCheckpointExists()||XMControlBroker.shared.busy||[NSFileManager.defaultManager fileExistsAtPath:XMServicePending]){out[@"wakeResult"]=@"checkpoint-blocked";XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES);return;}
     if(![XMSettings()[@"Enabled"] boolValue]||![XMSettings()[@"EnableProbe"] boolValue]){out[@"wakeResult"]=@"manual-probe-disabled";XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES);return;}
     if(!XMServiceCheckpoint(@"service-read")){out[@"wakeResult"]=@"could-not-save-checkpoint";XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES);return;}
     @try{
@@ -333,13 +334,16 @@ static void XMServiceRequest(void){
         NSNumber *support=XMServiceSupported(target),*mask=XMUnsigned(target,@"connectedServices");
         NSNumber *paired=XMBool(target,@"paired"),*connected=XMBool(target,@"connected");
         NSArray *all=EAAccessoryManager.sharedAccessoryManager.connectedAccessories;
-        NSUInteger sony=0;
-        for(EAAccessory *e in all)if([e.protocolStrings containsObject:@"jp.co.sony.songpal.mdr.link2"]&&(XMName(e.name)||XMName(e.modelNumber)))sony++;
-        out[@"eaCount"]=@(all.count);out[@"sonyEA"]=@(sony);out[@"identityMatch"]=@(target!=nil);
+        NSUInteger sony=0,matched=0;EAAccessory *match=nil;NSString *btMAC=XMNormalizedMAC(XMGet(target,@"address"));
+        for(EAAccessory *e in all)if([e.protocolStrings containsObject:@"jp.co.sony.songpal.mdr.link2"]){sony++;if((XMName(e.name)||XMName(e.modelNumber))&&btMAC&&[btMAC isEqual:XMNormalizedMAC(XMMac(e))]){matched++;match=e;}}
+        BOOL ownerOff=[XMReadSonitusConfig()[@"Enabled"] isEqual:@NO];out[@"sonitusOff"]=@(ownerOff);
+        BOOL exact=target&&[paired boolValue]&&[connected boolValue]&&btMAC&&sony==1&&matched==1&&match.connectionID&&ownerOff;
+        if(exact)out[@"proofConnectionID"]=@(match.connectionID);
+        out[@"eaCount"]=@(all.count);out[@"sonyEA"]=@(sony);out[@"identityMatch"]=@(target!=nil);out[@"exactEA"]=@(exact);
         if(support)out[@"supported"]=support;if(mask)out[@"mask"]=[NSString stringWithFormat:@"0x%llx",[mask unsignedLongLongValue]];
         // The actual device log proved this service ID, support mask and
         // before/after bit transition. Runtime must reconfirm target & support.
-        BOOL ready=target&&[paired boolValue]&&[connected boolValue]&&[support boolValue]&&mask&&([mask unsignedLongLongValue]&0x10)&&!([mask unsignedLongLongValue]&0x80)&&sony==0&&!XMServiceWakeDone;
+        BOOL ready=target&&btMAC&&ownerOff&&[paired boolValue]&&[connected boolValue]&&[support boolValue]&&mask&&([mask unsignedLongLongValue]&0x10)&&!([mask unsignedLongLongValue]&0x80)&&sony==0&&!XMServiceWakeDone;
         out[@"proofReady"]=@(ready);
         if([op isEqual:@"wake"]){
             SEL s=NSSelectorFromString(@"connectWithServices:");NSMethodSignature *m=[target methodSignatureForSelector:s];
@@ -366,7 +370,7 @@ __attribute__((constructor)) static void XMInitialize(void){
         b.snapshot[@"diagnosticResult"]=XMCheckpointExists()?@"interrupted-checkpoint-locked":@"awaiting-manual-diagnosis";
         [b publish];XMSignal(XM_SB_DIAG,1);XMRecord(@"broker",@"recovery-boot-no-private-apis",1);
         static int refreshToken,serviceToken;
-        notify_register_dispatch(XM_REFRESH_REQUEST,&refreshToken,dispatch_get_main_queue(),^(__unused int t){[b refresh];});
+        (void)refreshToken; // Legacy private diagnostics disabled while Link owns transport.
         // Legacy diagnostic mode setter is not registered: companion exclusively owns commands.
         notify_register_dispatch(XMLINK_SERVICE_REQ,&serviceToken,dispatch_get_main_queue(),^(__unused int t){XMServiceRequest();});
     });

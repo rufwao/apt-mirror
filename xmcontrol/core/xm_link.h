@@ -15,7 +15,7 @@ typedef struct {
     unsigned left_serial,right_serial,case_serial,mode_serial,event_serial;
     unsigned unknown_layouts;
     uint8_t mode_payload[8];
-    bool payload_valid,mode_change_confirmed;
+    bool payload_valid,mode_change_confirmed,partial;
     xm_mode requested_mode;
 } xm_link;
 void xm_link_init(xm_link *l);

@@ -6,7 +6,7 @@ static unsigned count(const xm_link *l){return l->op==XM_LINK_INITIAL?4:3;}
 void xm_link_init(xm_link *l){memset(l,0,sizeof *l);l->left=l->right=l->case_battery=l->mode=l->nc_value=l->ambient=l->left_threshold=l->right_threshold=l->case_threshold=-1;}
 static bool begin(xm_link *l,xm_link_op op){
     if(!l||!l->done||l->failed)return false;
-    l->op=op;l->index=l->retries=0;l->ack=l->reply=l->done=l->mode_change_confirmed=false;
+    l->op=op;l->partial=false;l->index=l->retries=0;l->ack=l->reply=l->done=l->mode_change_confirmed=false;
     return true;
 }
 bool xm_link_begin_read(xm_link *l){return begin(l,XM_LINK_READ);}
@@ -24,7 +24,7 @@ static bool command(const xm_link *l,uint8_t *p,size_t *n){
             if(!l->payload_valid)return false;
             memcpy(p,l->mode_payload,8);
             p[0]=0x68;p[2]=1;p[3]=l->requested_mode==XM_OFF?0:1;
-            p[4]=l->requested_mode==XM_TRANSPARENCY?1:0;
+            if(l->requested_mode!=XM_OFF)p[4]=l->requested_mode==XM_TRANSPARENCY?1:0;
             // Preserve voice, ambient level, NC value; restore standard NC
             // dual value only for a confirmed 0 on an NC transition.
             if(l->requested_mode==XM_NC&&p[5]==0)p[5]=2;
@@ -70,9 +70,8 @@ static bool parse_mode(xm_link *l,const xm_frame *f,bool solicited){
     if(f->length!=8||p[1]!=0x15||p[2]!=1||p[3]>1||p[4]>1||p[5]>2||p[6]>1||p[7]>20)return false;
     l->mode=!p[3]?XM_OFF:p[4]?XM_TRANSPARENCY:XM_NC;
     l->nc_value=p[5];l->ambient=p[7];l->mode_serial=++l->event_serial;
-    memcpy(l->mode_payload,p,8);
-    // Only a solicited fresh 67 reply authorizes an actual write in this batch.
-    if(solicited)l->payload_valid=true;
+    // Keep mutation payload separate from unsolicited UI notifications.
+    if(solicited){memcpy(l->mode_payload,p,8);l->payload_valid=true;}
     return true;
 }
 static unsigned parse(xm_link *l,const xm_frame *f){
@@ -84,7 +83,8 @@ static unsigned parse(xm_link *l,const xm_frame *f){
     if(f->data[0]==0x23)ok=parse_battery(l,f);
     else if(f->data[0]==0x67)ok=parse_mode(l,f,true);
     if(!ok){
-        l->unknown_layouts++;
+        l->unknown_layouts++;l->partial=true;
+        if(f->data[0]==0x67)l->mode=-1;
         if(l->op==XM_LINK_MODE)return fail(l);
     }
     if(l->op==XM_LINK_MODE&&l->index==2)l->mode_change_confirmed=ok&&l->mode==(int)l->requested_mode;
@@ -126,5 +126,6 @@ unsigned xm_link_timeout(xm_link *l){
     }
     if(l->op==XM_LINK_INITIAL&&l->index==0)return fail(l);
     // Acked optional query timed out, keep last known values and move forward.
+    l->partial=true;if((l->op==XM_LINK_INITIAL&&l->index==3)||(l->op==XM_LINK_READ&&l->index==2))l->mode=-1;
     return advance(l)|XM_LINK_UPDATE;
 }

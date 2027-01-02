@@ -35,9 +35,10 @@ static NSString *XMModeText(int value){
 @property(nonatomic,strong) NSArray<UIButton *> *modeButtons;
 @property(nonatomic,copy) NSString *sessionToken,*lastCommandID,*commandStatus,*serviceID;
 @property(nonatomic,strong) NSDate *leaseUntil,*leftTime,*rightTime,*caseTime,*modeTime;
+@property(nonatomic) NSUInteger proofConnectionID,proofCandidateID;
 @property(nonatomic) unsigned leftSerial,rightSerial,caseSerial,modeSerial;
 @property(nonatomic) int commandNotifyToken,serviceNotifyToken;
-@property(nonatomic) BOOL ipcEnabled,serviceReady,wakePending;
+@property(nonatomic) BOOL ipcEnabled,serviceReady,wakePending,initialComplete,ownerAcknowledged;
 @property(nonatomic,strong) NSMutableString *log;
 @property(nonatomic,strong) EASession *session;
 @property(nonatomic,strong) EAAccessory *accessory;
@@ -45,7 +46,7 @@ static NSString *XMModeText(int value){
 @property(nonatomic,strong) NSTimer *watchTimer;
 @property(nonatomic) NSUInteger ticket;
 @property(nonatomic) BOOL busy,finishing,inputOpen,outputOpen,registered,started;
-@property(nonatomic) NSTimeInterval deadline;
+@property(nonatomic) NSTimeInterval deadline,leaseUptime;
 @property(nonatomic) NSInteger lastEACount,lastTargetCount;
 @end
 @implementation XMLinkView
@@ -78,6 +79,7 @@ static NSString *XMModeText(int value){
     self.logView.backgroundColor=UIColor.secondarySystemBackgroundColor;self.logView.layer.cornerRadius=9;[v addArrangedSubview:self.logView];
     [self.logView setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
     [self.logView.heightAnchor constraintGreaterThanOrEqualToConstant:90].active=YES;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(foreground:) name:UIApplicationWillEnterForegroundNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(background:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(eaDisconnected:) name:EAAccessoryDidDisconnectNotification object:nil];
     __weak XMLinkView *weakSelf=self;int token=0;
@@ -96,7 +98,7 @@ static NSString *XMModeText(int value){
 }
 -(void)updateDisplay{
     self.batteryLabel.text=[NSString stringWithFormat:@"L %@   R %@   Case %@\nモード: %@",XMBatteryText(_link.left),XMBatteryText(_link.right),XMBatteryText(_link.case_battery),XMModeText(_link.mode)];
-    BOOL ready=self.session!=nil&&!self.busy&&!_link.failed&&_link.done&&[self.leaseUntil timeIntervalSinceNow]>0;
+    BOOL ready=self.initialComplete&&self.session!=nil&&!self.busy&&!_link.failed&&_link.done&&[self.leaseUntil timeIntervalSinceNow]>0;
     for(UIButton *b in self.modeButtons)b.enabled=ready;
     self.startButton.enabled=!self.busy&&!self.wakePending;self.pickerButton.enabled=!self.busy&&!self.session&&!self.wakePending;self.wakeButton.enabled=self.serviceReady&&!self.busy&&!self.session&&!self.wakePending;
 }
@@ -107,7 +109,7 @@ static NSString *XMModeText(int value){
     if(_link.right_serial!=self.rightSerial){self.rightSerial=_link.right_serial;self.rightTime=now;}
     if(_link.case_serial!=self.caseSerial){self.caseSerial=_link.case_serial;self.caseTime=now;}
     if(_link.mode_serial!=self.modeSerial){self.modeSerial=_link.mode_serial;self.modeTime=now;}
-    BOOL active=self.session&&self.started&&!_link.failed&&[self.leaseUntil timeIntervalSinceNow]>0;
+    BOOL active=self.initialComplete&&self.session&&self.started&&!_link.failed&&[self.leaseUntil timeIntervalSinceNow]>0&&NSProcessInfo.processInfo.systemUptime<self.leaseUptime;
     NSMutableDictionary *s=[@{@"schema":@1,@"ready":@(active),@"busy":@(self.busy),@"token":self.sessionToken?:@"",@"leaseUntil":self.leaseUntil?:now,@"time":now,@"mode":@(_link.mode),@"modeConfirmed":@(active&&_link.mode>=0),@"commandStatus":self.commandStatus?:@"idle"} mutableCopy];
     if(self.lastCommandID)s[@"ackID"]=self.lastCommandID;
     if(_link.left>=0&&self.leftTime){s[@"left"]=@(_link.left);s[@"leftTime"]=self.leftTime;}
@@ -121,7 +123,7 @@ static NSString *XMModeText(int value){
     NSDictionary *c=XMLinkIPCRead(XMLinkCommandPath);NSString *rid=c[@"id"],*op=c[@"op"];
     if(!XMLinkID(rid)||[rid isEqual:self.lastCommandID]||![c[@"token"] isEqual:self.sessionToken]||!XMLinkRecent(c[@"time"],6)||![@[@"refresh",@"nc",@"transparency",@"off"] containsObject:op])return;
     self.lastCommandID=rid;
-    if(!self.session||self.busy||_link.failed||!_link.done||[self.leaseUntil timeIntervalSinceNow]<=0){self.commandStatus=@"rejected";[self publishState];return;}
+    if(![self leaseValid]||self.busy||_link.failed||!_link.done||[self.leaseUntil timeIntervalSinceNow]<=0){self.commandStatus=@"rejected";[self publishState];return;}
     self.commandStatus=@"accepted";[self record:[NSString stringWithFormat:@"CC request %@",op]];
     if([op isEqual:@"refresh"]){[self start];return;}
     [self requestMode:[op isEqual:@"nc"]?XM_NC:[op isEqual:@"off"]?XM_OFF:XM_TRANSPARENCY];
@@ -130,7 +132,7 @@ static NSString *XMModeText(int value){
 -(void)requestMode:(xm_mode)m{
     if(!self.session||self.busy||!_link.done||_link.failed||[self.leaseUntil timeIntervalSinceNow]<=0){self.commandStatus=@"rejected";[self publishState];return;}
     BOOL found=NO;for(EAAccessory *a in EAAccessoryManager.sharedAccessoryManager.connectedAccessories){if((a==self.accessory||(a.connectionID&&a.connectionID==self.accessory.connectionID))&&[a.protocolStrings containsObject:XMProtocol])found=YES;}
-    if(!found){[self stopWith:@"通信対象が切断されました"];return;}
+    if(!found||self.proofConnectionID!=self.accessory.connectionID){[self stopWith:@"通信対象が切断されました"];return;}
     if(!xm_link_begin_mode(&_link,m)){self.commandStatus=@"rejected";[self publishState];return;}
     self.busy=YES;self.stateLabel.text=@"現モードを読取→切替→読戻し中";[self updateDisplay];[self publishState];[self sendCurrent];
 }
@@ -143,8 +145,8 @@ static NSString *XMModeText(int value){
 -(void)receiveService{
     NSDictionary *s=XMLinkIPCRead(XMLinkServiceResultPath);
     if(![s[@"id"] isEqual:self.serviceID]||!XMLinkRecent(s[@"time"],8))return;
-    self.serviceReady=[s[@"proofReady"] isEqual:@YES];BOOL pending=self.wakePending;self.wakePending=NO;[self updateDisplay];
-    [self record:[NSString stringWithFormat:@"service evidence supported=%@ mask=%@ ea=%@ matched=%@ proof=%@ wake=%@",s[@"supported"]?:@"?",s[@"mask"]?:@"?",s[@"eaCount"]?:@"?",s[@"identityMatch"]?:@"?",s[@"proofReady"]?:@"?",s[@"wakeResult"]?:@"--"]];
+    self.serviceReady=[s[@"proofReady"] isEqual:@YES];self.proofConnectionID=[s[@"exactEA"] isEqual:@YES]?[s[@"proofConnectionID"] unsignedIntegerValue]:0;BOOL pending=self.wakePending;self.wakePending=NO;[self updateDisplay];
+    [self record:[NSString stringWithFormat:@"service evidence supported=%@ mask=%@ ea=%@ matched=%@ proof=%@ wake=%@ exactEA=%@ sonitusOff=%@",s[@"supported"]?:@"?",s[@"mask"]?:@"?",s[@"eaCount"]?:@"?",s[@"identityMatch"]?:@"?",s[@"proofReady"]?:@"?",s[@"wakeResult"]?:@"--",s[@"exactEA"]?:@"?",s[@"sonitusOff"]?:@"?"]];
     if(pending){if([s[@"wakeResult"] isEqual:@"requested"]){self.stateLabel.text=@"接続要求済み。データ接続を待機中";dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{if(!self.busy&&!self.session)[self start];});}else self.stateLabel.text=@"接続要求は安全条件で停止しました";}
 }
 -(void)wake{
@@ -161,11 +163,15 @@ static NSString *XMModeText(int value){
     if(a.popoverPresentationController)a.popoverPresentationController.sourceView=self.shareButton;
     [self presentViewController:a animated:YES completion:nil];
 }
+-(BOOL)leaseValid{if(!self.session)return NO;if(NSProcessInfo.processInfo.systemUptime>=self.leaseUptime||[self.leaseUntil timeIntervalSinceNow]<=0){[self stopWith:@"通信期限切れ"];return NO;}return YES;}
+-(void)foreground:(NSNotification *)n{(void)n;if(self.session)[self leaseValid];}
 -(void)start{
     if(self.busy||self.wakePending)return;
-    if(self.session){if(!xm_link_begin_read(&_link)){self.commandStatus=@"rejected";[self publishState];return;}self.busy=YES;self.stateLabel.text=@"残量・モード更新中";[self updateDisplay];[self publishState];[self sendCurrent];return;}
-    self.busy=YES;self.finishing=self.started=self.inputOpen=self.outputOpen=NO;
-    self.sessionToken=NSUUID.UUID.UUIDString;self.leaseUntil=[NSDate date];self.leftTime=self.rightTime=self.caseTime=self.modeTime=nil;self.leftSerial=self.rightSerial=self.caseSerial=self.modeSerial=0;self.commandStatus=@"idle";
+    if(!self.session&&!self.ownerAcknowledged){UIAlertController *a=[UIAlertController alertControllerWithTitle:@"通信の競合防止" message:@"Sonitusを一時OFFにし、Sound Connectを完全に終了しましたか？ 他の機器での制御も停止してください。" preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel handler:nil]];[a addAction:[UIAlertAction actionWithTitle:@"確認して開始" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){self.ownerAcknowledged=YES;[self start];}]];[self presentViewController:a animated:YES completion:nil];return;}
+    if(self.session&&![self leaseValid])return;
+    if(self.session){BOOL found=NO;for(EAAccessory *v in EAAccessoryManager.sharedAccessoryManager.connectedAccessories)if(v.connectionID&&v.connectionID==self.proofConnectionID&&[v.protocolStrings containsObject:XMProtocol])found=YES;if(!found){[self stopWith:@"通信対象の再確認失敗"];return;}if(!xm_link_begin_read(&_link)){self.commandStatus=@"rejected";[self publishState];return;}self.busy=YES;self.stateLabel.text=@"残量・モード更新中";[self updateDisplay];[self publishState];[self sendCurrent];return;}
+    self.busy=YES;self.initialComplete=NO;self.finishing=self.started=self.inputOpen=self.outputOpen=NO;
+    self.proofConnectionID=self.proofCandidateID=0;self.sessionToken=NSUUID.UUID.UUIDString;self.leaseUntil=[NSDate date];self.leftTime=self.rightTime=self.caseTime=self.modeTime=nil;self.leftSerial=self.rightSerial=self.caseSerial=self.modeSerial=0;self.commandStatus=@"idle";
     self.startButton.enabled=self.pickerButton.enabled=NO;self.stopButton.enabled=YES;
     self.lastEACount=self.lastTargetCount=-1;xm_link_init(&_link);memset(&_decoder,0,sizeof _decoder);[self updateDisplay];
     [self record:@"--- 手動通信テスト開始 (initial read-only) ---"];
@@ -189,12 +195,15 @@ static NSString *XMModeText(int value){
             self.lastEACount=all.count;self.lastTargetCount=matches.count;
             [self record:[NSString stringWithFormat:@"connectedEA=%lu sonyLink2=%lu verifiedXM4=%lu",(unsigned long)all.count,(unsigned long)sony,(unsigned long)matches.count]];
         }
-        if(matches.count==1){
+        if(matches.count==1&&sony==1){
+            EAAccessory *candidate=matches.firstObject;
+            if(!candidate.connectionID||!self.ipcEnabled){[self stopWith:@"対象IDまたはIPCを確認できません"];return;}
+            if(self.proofConnectionID!=candidate.connectionID){if(self.proofCandidateID!=candidate.connectionID){self.proofCandidateID=candidate.connectionID;[self serviceRequest:@"sample"];self.stateLabel.text=@"接続対象とSonitus停止を照合中";}if(NSProcessInfo.processInfo.systemUptime>=self.deadline)[self stopWith:@"対象の照合またはSonitus停止を確認できません"];return;}
             [timer invalidate];self.watchTimer=nil;
             self.accessory=matches.firstObject;[self record:@"verified target; attempting one EASession"];
             EASession *session=[[EASession alloc]initWithAccessory:self.accessory forProtocol:XMProtocol];
             if(!session||!session.inputStream||!session.outputStream){[self stopWith:@"EASession取得不可（ほかのアプリが通信中の可能性）"];return;}
-            self.session=session;self.outbox=[NSMutableData data];self.leaseUntil=[NSDate dateWithTimeIntervalSinceNow:300];
+            self.session=session;self.outbox=[NSMutableData data];self.leaseUntil=[NSDate dateWithTimeIntervalSinceNow:300];self.leaseUptime=NSProcessInfo.processInfo.systemUptime+300;
             NSString *leaseToken=self.sessionToken;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(self.session&&[self.sessionToken isEqual:leaseToken])[self stopWith:@"5分間の通信テスト終了"];});
             for(NSStream *s in @[session.inputStream,session.outputStream]){s.delegate=self;[s scheduleInRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];[s open];}
             self.stateLabel.text=@"通信ストリーム開始";
@@ -221,11 +230,12 @@ static NSString *XMModeText(int value){
 -(void)background:(NSNotification *)note{(void)note;if(self.busy&&!self.session)[self stopWith:@"接続待ち中にバックグラウンド移動"];else if(self.session){[self record:@"background with leased session"];[self publishState];}}
 -(void)cancel{[self stopWith:@"ユーザー中止"];}
 -(void)enqueue:(NSData *)data{
-    if(!self.session||!data.length)return;
+    if(![self leaseValid]||!data.length)return;
     if(self.outbox.length+data.length>4096){[self stopWith:@"送信キュー上限"];return;}
     [self.outbox appendData:data];[self flush];
 }
 -(void)flush{
+    if(![self leaseValid])return;
     NSOutputStream *stream=self.session.outputStream;
     while(stream&&stream.hasSpaceAvailable&&self.outbox.length){
         NSInteger n=[stream write:self.outbox.bytes maxLength:self.outbox.length];
@@ -235,7 +245,7 @@ static NSString *XMModeText(int value){
     }
 }
 -(void)sendCurrent{
-    if(!self.session||self.finishing)return;
+    if(![self leaseValid]||self.finishing)return;
     uint8_t buf[XM_MAX_FRAME];size_t n=xm_link_query(&_link,buf,sizeof buf);
     if(!n){[self stopWith:@"無効な読取要求"];return;}
     [self record:[NSString stringWithFormat:@"queryIndex=%u seq=%u retry=%u",_link.index,_link.seq,_link.retries]];
@@ -253,9 +263,9 @@ static NSString *XMModeText(int value){
     if(e&XM_LINK_DONE){
         ++self.ticket;
         if(_link.failed){self.finishing=YES;[self flush];dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),dispatch_get_main_queue(),^{if(self.finishing)[self stopWith:@"通信応答が途切れたため終了"];});return;}
-        self.busy=NO;self.finishing=NO;
-        self.commandStatus=_link.op==XM_LINK_MODE?(_link.mode_change_confirmed?@"complete":@"unconfirmed"):@"complete";
-        self.stateLabel.text=_link.op==XM_LINK_MODE?(_link.mode_change_confirmed?@"切替・読戻し一致":@"切替は確認できませんでした"):@"残量読取完了・接続維持中（最大5分）";
+        self.busy=NO;self.finishing=NO;if(_link.op==XM_LINK_INITIAL)self.initialComplete=YES;
+        self.commandStatus=_link.op==XM_LINK_MODE?(_link.mode_change_confirmed?@"complete":@"unconfirmed"):(_link.partial?@"partial":@"complete");
+        self.stateLabel.text=_link.op==XM_LINK_MODE?(_link.mode_change_confirmed?@"切替・読戻し一致":@"切替は確認できませんでした"):(_link.partial?@"一部の読取が未確認・接続維持中":@"残量読取完了・接続維持中（最大5分）");
         [self record:[NSString stringWithFormat:@"batch done op=%d L=%d R=%d case=%d mode=%d ncValue=%d confirmedChange=%d",_link.op,_link.left,_link.right,_link.case_battery,_link.mode,_link.nc_value,_link.mode_change_confirmed]];
         [self flush];[self updateDisplay];[self publishState];[self serviceRequest:@"sample"];
     }else if(e&XM_LINK_SEND)[self sendCurrent];
@@ -275,7 +285,7 @@ static NSString *XMModeText(int value){
     [self event:e];
 }
 -(void)stream:(NSStream *)s handleEvent:(NSStreamEvent)e{
-    if(!self.session)return;
+    if(![self leaseValid])return;
     if(e==NSStreamEventOpenCompleted){
         if(s==self.session.inputStream)self.inputOpen=YES;
         if(s==self.session.outputStream)self.outputOpen=YES;
@@ -301,7 +311,7 @@ static NSString *XMModeText(int value){
     if(session){NSStream *input=session.inputStream,*output=session.outputStream;
         for(NSStream *s in @[input?:[NSNull null],output?:[NSNull null]]){if(![s isKindOfClass:NSStream.class])continue;s.delegate=nil;[s close];[s removeFromRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];}}
     if(self.registered){[EAAccessoryManager.sharedAccessoryManager unregisterForLocalNotifications];self.registered=NO;}
-    self.accessory=nil;self.outbox=nil;self.busy=self.finishing=NO;self.startButton.enabled=self.pickerButton.enabled=YES;self.stopButton.enabled=NO;
+    self.accessory=nil;self.outbox=nil;self.initialComplete=NO;if(![reason hasPrefix:@"Sonyのデータ接続が見つかりません"])self.ownerAcknowledged=NO;self.busy=self.finishing=NO;self.startButton.enabled=self.pickerButton.enabled=YES;self.stopButton.enabled=NO;
     self.stateLabel.text=reason;self.commandStatus=@"closed";self.leaseUntil=[NSDate date];[self updateDisplay];[self publishState];
     if([reason hasPrefix:@"Sonyのデータ接続が見つかりません"])[self serviceRequest:@"sample"];
     [self record:[NSString stringWithFormat:@"result: %@ L=%d R=%d case=%d mode=%d rawNCValue=%d ambient=%d timeouts=%u unknownLayouts=%u",reason,_link.left,_link.right,_link.case_battery,_link.mode,_link.nc_value,_link.ambient,_link.timeouts,_link.unknown_layouts]];

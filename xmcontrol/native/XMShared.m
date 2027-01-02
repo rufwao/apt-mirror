@@ -92,6 +92,8 @@ NSString *XMReport(void){
     NSDictionary *pending=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.beta5.pending.plist"];
     if([pending[@"phase"] isKindOfClass:NSString.class]&&[pending[@"time"] isKindOfClass:NSDate.class]) [r appendFormat:@"Recovery checkpoint: %@ at %@ (private operations blocked)\n",pending[@"phase"],pending[@"time"]];
     else [r appendString:@"Recovery checkpoint: clear\n"];
+    NSDictionary *servicePending=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.beta7.service.pending.plist"];
+    if([servicePending[@"phase"] isKindOfClass:NSString.class])[r appendFormat:@"Service checkpoint: %@ (blocked until explicit recovery)\n",servicePending[@"phase"]];else [r appendString:@"Service checkpoint: clear\n"];
     NSDictionary *s=XMReadSnapshot();
     // Fixed-key allowlist: never include device identity, path or raw protocol contents.
     if(s){for(NSString *k in @[@"schema",@"generation",@"timestamp",@"connected",@"accessoryReady",@"mode",@"modeConfirmed",@"routeReady",@"protocolSet",@"left",@"right",@"case",@"leftTime",@"rightTime",@"caseTime",@"sessionCount",@"sessionMilliseconds",@"tx",@"rx",@"timeouts",@"lastError",@"widgetEntries",@"widgetGeneration",@"checkpointPending",@"diagnosticComplete",@"targetConfirmed",@"versionKnown",@"sessionControllerPresent",@"retainedAccessory",@"sonyProtocol",@"sessionOpen",@"pendingWriteBytes",@"eaCount",@"eaSonyCount",@"eaModelMatches",@"retainedCurrentMatches",@"configuredXM4",@"modeRequested",@"nativeRouteNameMatches",@"nativeRouteMACMatches",@"nativeRouteModesAdvertised",@"nativeCachedMode",@"modeRecheckEACount",@"modeRecheckIdentity",@"modeRecheckIdle",@"nativeSetterReturned"]){

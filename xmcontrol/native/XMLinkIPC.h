@@ -13,14 +13,13 @@ static NSString *const XMLinkCommandPath=@"/var/mobile/Library/Preferences/com.r
 static NSString *const XMLinkServiceRequestPath=@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.link.service.request.plist";
 static NSString *const XMLinkServiceResultPath=@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.link.service.result.plist";
 static inline NSDictionary *XMLinkIPCRead(NSString *path){
-    NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
-    if(!attrs||[attrs[NSFileSize] unsignedLongLongValue]>16384)return nil;
+    struct stat info;if(lstat(path.fileSystemRepresentation,&info)!=0||!S_ISREG(info.st_mode)||info.st_size>16384||(info.st_mode&077)!=0)return nil;
     NSDictionary *v=[NSDictionary dictionaryWithContentsOfFile:path];
     return [v isKindOfClass:NSDictionary.class]&&[v[@"schema"] isEqual:@1]?v:nil;
 }
 static inline BOOL XMLinkIPCWrite(NSString *path,NSDictionary *data,const char *notification){
     if(![data[@"schema"] isEqual:@1])return NO;
-    BOOL ok=[data writeToFile:path atomically:YES];if(ok){chmod(path.fileSystemRepresentation,0600);if(notification)notify_post(notification);}return ok;
+    BOOL ok=[data writeToFile:path atomically:YES];if(ok){ok=chmod(path.fileSystemRepresentation,0600)==0;if(ok&&notification)notify_post(notification);}return ok;
 }
 static inline BOOL XMLinkID(id v){return [v isKindOfClass:NSString.class]&&[(NSString *)v length]==36&&[[NSUUID alloc]initWithUUIDString:v]!=nil;}
 static inline BOOL XMLinkRecent(id date,NSTimeInterval seconds){
