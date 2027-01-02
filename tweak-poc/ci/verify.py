@@ -13,7 +13,7 @@ for name in ("DockFit","CCExit"):
     pkg="com.rufwao."+name.lower()
     assert field("Package")==pkg and field("Architecture")=="iphoneos-arm64" and field("Name")==name
     ver=field("Version")
-    assert ver=={"DockFit":"0.1.0","CCExit":"0.1.2"}[name],ver
+    assert ver=={"DockFit":"0.1.0","CCExit":"0.1.3"}[name],ver
     if name=="DockFit":
         entry=previous[name]
         assert entry["version"]==ver
@@ -34,7 +34,18 @@ for name in ("DockFit","CCExit"):
         if name=="CCExit":
             pref=Path(td)/"var/jb/Library/PreferenceLoader/Preferences/CCExit.plist"
             spec=plistlib.loads(pref.read_bytes())
-            assert spec["entry"]=={"cell":"PSLinkCell","label":"CCExit"}
+            assert spec["entry"]=={"cell":"PSLinkCell","label":"CCExit","bundle":"CCExitPrefs","detail":"CCExitRootListController","isController":True}
+            bundle=Path(td)/"var/jb/Library/PreferenceBundles/CCExitPrefs.bundle"
+            info=plistlib.loads((bundle/"Info.plist").read_bytes())
+            binary=bundle/info["CFBundleExecutable"]
+            assert info["NSPrincipalClass"]=="CCExitRootListController" and binary.is_file()
+            subprocess.run(["lipo",str(binary),"-verify_arch","arm64","arm64e"],check=True)
+            spec=plistlib.loads((bundle/"Root.plist").read_bytes())
+            assert any(x.get("cell")=="PSButtonCell" and x.get("action")=="showDiagnostics" for x in spec["items"])
+            values={x["key"]:x["default"] for x in spec["items"] if "key" in x}
+            assert values=={"Enabled":True,"TapEnabled":True,"SwipeEnabled":True,"FadeMilliseconds":160.,"NoAnimation":False,"Diagnostics":True}
+            symbols=subprocess.check_output(["nm","-m",str(binary)],text=True)
+            assert "CCExitRootListController" in symbols and "CCExitDiagnosticViewController" in symbols
             slider=next(x for x in spec["items"] if x.get("cell")=="PSSliderCell")
             assert (slider["key"],slider["default"],slider["min"],slider["max"])==("FadeMilliseconds",160.,50.,500.)
             assert "preferenceloader" in field("Depends")

@@ -74,3 +74,14 @@ static inline double pf_cc_fade_seconds(double ms) {
 static inline bool pf_cc_quick_blank(bool hard,bool scroll,bool outside,bool bare,bool interactive) {
  return !hard&&!scroll&&!interactive&&(outside||bare);
 }
+
+// Only a known presentation dimmer outside the modal may override the generic
+// hard/interactive rejection. Real cells/scroll controls are filtered upstream.
+static inline bool pf_cc_quick_surface(bool hard,bool scroll,bool outside,bool bare,bool interactive,bool dimmer) {
+ if(scroll) return false;
+ if(outside&&dimmer) return true;
+ return !hard&&(outside||(bare&&!interactive));
+}
+static inline bool pf_cc_quick_pan_start(bool hard,bool scroll,double distanceFromBottom) {
+ return !hard&&isfinite(distanceFromBottom)&&distanceFromBottom>=0&&distanceFromBottom<=(scroll?20:40);
+}

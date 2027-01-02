@@ -51,5 +51,18 @@ int main(void) {
  assert(!pf_cc_quick_blank(false,true,true,true,false));
  assert(!pf_cc_quick_blank(false,false,false,false,false));
  assert(!pf_cc_quick_blank(false,false,true,true,true));
- puts("DockFit geometry + CCExit gesture/animation: 47 assertions passed");
+ assert(pf_cc_quick_surface(true,false,true,false,true,true));
+ assert(!pf_cc_quick_surface(true,false,true,false,true,false));
+ assert(!pf_cc_quick_surface(false,true,true,true,false,true));
+ assert(pf_cc_quick_surface(false,false,true,false,true,false));
+ assert(pf_cc_quick_surface(false,false,false,true,false,false));
+ assert(!pf_cc_quick_surface(false,false,false,true,true,false));
+ assert(!pf_cc_quick_surface(false,false,false,false,false,false));
+ assert(pf_cc_quick_pan_start(false,false,39));
+ assert(!pf_cc_quick_pan_start(false,false,41));
+ assert(pf_cc_quick_pan_start(false,true,19));
+ assert(!pf_cc_quick_pan_start(false,true,21));
+ assert(!pf_cc_quick_pan_start(true,false,1));
+ assert(!pf_cc_quick_pan_start(false,false,NAN));
+ puts("DockFit geometry + CCExit gesture/animation: 60 assertions passed");
 }

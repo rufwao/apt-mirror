@@ -28,3 +28,6 @@ Atriaはすでに2段アイコンを表示し、操作可能だった。問題�
 
 ## D5: QuickCC2の一覧のみ明示的に閉じる (0.1.2)
 公開されたQuickCC2 2.0.1のrootless DEBを検査し、QC2ListViewControllerおよびUIKitのmodal APIを確認した。クラス名の推測ではなく、同じCC windowのcontroller階層からこの正確なクラスだけを探す。リスト内のセル・補助ボタン・スクロールは従来通り操作できるようにする。下端スワイプは通常の40pt判定を保持し、QuickCC2のスクロール面では最下端20ptかつ実セルでない場合に限る。標準CCへの段階的な表示遷移を防ぐため既存のフェードを維持した上で、残っているmodalを非アニメで閉じ、その完了後にCC全体を閉じる。native側が先に閉じ始めた場合はtransition coordinatorを利用する。既存のクリーンアップと別に0.45秒のwatchdogを設ける。実機結果が得られるまで互換性は暫定とする。
+
+## D6: QuickCC2のイベント入口と診断 (0.1.3)
+0.1.2の実機ではタップが全閉鎖せず、スワイプは遅い。確認済み QC2ListViewController のpresentを追跡し、SpringBoard sendEventで別windowを含むタッチを観測する。CC windowの観測も併用し、同一beginは重複させない。UIKit dimming surfaceと実操作を区別する。既存のCC処理はそのまま。設定は宣言plistから既存PhotoShuffleFixと同形のPreferences bundleへ移行し、同じdomain/key/default/Darwin通知を保つ。ログは設定内に表示し、一時テキストを共有シートに渡す。生ログは公開しない。実機動作は未検証。

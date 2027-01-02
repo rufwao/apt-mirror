@@ -8,6 +8,7 @@
 
 static char CCKey;
 static __weak UIViewController *activeOverlay;
+static __weak UIViewController *observedQuick;
 static BOOL tapEnabled=YES, swipeEnabled=YES, enabled=YES, diagnostics=YES, fastDismiss=NO;
 static double dismissDuration=.16;
 static NSInteger overlayPresentationState=0;
@@ -115,8 +116,11 @@ static UIViewController *CCFindQuickList(UIViewController *vc,UIWindow *host,NSU
  }
  return nil;
 }
+static BOOL CCIsQuick(id vc) {return vc&&[NSStringFromClass([vc class]) isEqualToString:@"QC2ListViewController"];}
 static UIViewController *CCQuickList(UIWindow *host) {
  if(!host||!NSClassFromString(@"QC2ListViewController")) return nil;
+ UIViewController *seen=observedQuick;
+ if(CCIsQuick(seen)&&seen.isViewLoaded&&seen.view.window&&!seen.view.window.hidden&&!seen.isBeingDismissed) return seen;
  NSUInteger budget=100;
  UIViewController *found=CCFindQuickList(activeOverlay,host,0,&budget);
  if(!found) {budget=100; found=CCFindQuickList(host.rootViewController,host,0,&budget);}
@@ -150,14 +154,28 @@ static BOOL CCQuickScroll(UIView *hit,UIView *host) {
   if([p isKindOfClass:UIScrollView.class]) return YES;
  return NO;
 }
+static BOOL CCQuickDimmer(UIView *hit,UIViewController *list,UIWindow *host) {
+ UIView *container=list.presentationController.containerView;
+ if(!container||container.window!=host||![hit isDescendantOfView:container]) return NO;
+ for(UIView *p=hit;p&&p!=container;p=p.superview) {
+  NSString *n=NSStringFromClass(p.class);
+  if([p isKindOfClass:UITableViewCell.class]||[p isKindOfClass:UIButton.class]||[p isKindOfClass:UIScrollView.class]) return NO;
+  if(([n hasPrefix:@"UI"]||[n hasPrefix:@"_UI"])&&([n containsString:@"Dimming"]||[n containsString:@"Backdrop"])) return YES;
+ }
+ return NO;
+}
 static BOOL CCQuickBlank(UIView *hit,UIWindow *host,UIViewController *list,UITouch *touch) {
- if(!hit||!list||list.view.window!=host) return NO;
+ if(!hit||!list||!list.view.window) return NO;
  UIView *panel=list.presentationController.presentedView ?: list.view;
  BOOL outside=!CGRectContainsPoint(panel.bounds,[touch locationInView:panel]);
  BOOL bare=hit==list.view||hit==panel||hit==host||
   [hit isMemberOfClass:UIView.class]||[hit isKindOfClass:UIVisualEffectView.class];
- return pf_cc_quick_blank(CCHardControl(hit,host),CCQuickScroll(hit,host),
-   outside,bare,CCInteractive(hit,host));
+ BOOL dimmer=CCQuickDimmer(hit,list,host);
+ BOOL hard=CCHardControl(hit,host);
+ BOOL scroll=CCQuickScroll(hit,host);
+ BOOL yes=pf_cc_quick_surface(hard,scroll,outside,bare,CCInteractive(hit,host),dimmer);
+ CCLog([NSString stringWithFormat:@"QuickCC2 surface window=%@ hit=%@ panel=%@ outside=%d bare=%d hard=%d scroll=%d dimmer=%d eligible=%d",NSStringFromClass(host.class),NSStringFromClass(hit.class),NSStringFromClass(panel.class),outside,bare,hard,scroll,dimmer,yes]);
+ return yes;
 }
 static BOOL CCHomeSurfaceName(NSString *n) {
  return [@[@"HUCCSmartGridView",@"HUCCSmartGridContentView",@"HUCCSmartGridContainerView",
@@ -251,12 +269,22 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
 @property(nonatomic,assign) NSTimeInterval rawTime;
 @property(nonatomic,assign) BOOL rawTap;
 @property(nonatomic,assign) BOOL rawPan;
-@property(nonatomic,weak) UIViewController *quickAtStart;
+@property(nonatomic,strong) UIViewController *quickAtStart;
+@property(nonatomic,weak) UITouch *quickTouch;
+@property(nonatomic,weak) UIWindow *quickTouchWindow;
+@property(nonatomic,assign) CGPoint quickStart;
+@property(nonatomic,assign) NSTimeInterval quickTime;
+@property(nonatomic,assign) BOOL quickTap,quickPan;
+@property(nonatomic,weak) UIView *quickFadeSurface;
+@property(nonatomic,assign) CGFloat quickOriginalAlpha;
+-(void)observeQuickEvent:(UIEvent*)event;
+-(void)close;
 -(void)observeEvent:(UIEvent*)event;
 -(void)restoreVisuals;
 @property(nonatomic,strong) UITapGestureRecognizer *tap;
 @property(nonatomic,strong) UIPanGestureRecognizer *pan;
 @end
+static __weak CCExitTarget *activeTarget;
 @implementation CCExitTarget
 -(BOOL)gestureRecognizer:(UIGestureRecognizer*)g shouldReceiveTouch:(UITouch*)t {
  UIView *root=self.root; UIWindow *host=self.host;
@@ -264,7 +292,7 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
  if(!enabled||!root||!host||root.window!=host||host.hidden||self.busy||!CCVisible(CCController())) return NO;
  UIViewController *quick=CCQuickList(host);
  if(overlayPresentationState==0||(overlayPresentationState==3&&!quick)) return NO;
- if(quick) self.quickAtStart=quick; else if(!self.busy) self.quickAtStart=nil;
+ if(quick) return NO; // QuickCC2 uses its dedicated application-level observer.
  CGPoint touchPoint=[t locationInView:host];
  UIView *hitView=t.view;
  // Before UIKit sendEvent, the touch's view may not yet be populated.
@@ -275,14 +303,9 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
   // At the home-bar edge, the upward swipe should dismiss the CC at *any* depth.
   // Don't wait for expansion detection or reject merely because the panel fills the screen.
   self.start=[t locationInView:host];
-  self.panEligible=swipeEnabled&&!hard&&self.start.y>=CGRectGetMaxY(host.bounds)-40&&(!quick||!CCQuickScroll(hitView,host)||self.start.y>=CGRectGetMaxY(host.bounds)-20);
+  self.panEligible=swipeEnabled&&!hard&&self.start.y>=CGRectGetMaxY(host.bounds)-40;
   if(self.panEligible) {CCLog([NSString stringWithFormat:@"pan edge accepted state=%ld hit=%@",(long)overlayPresentationState,hit]);}
   return self.panEligible;
- }
- if(quick) {
-  self.tapEligible=tapEnabled&&CCQuickBlank(hitView,host,quick,t);
-  CCLog([NSString stringWithFormat:@"QuickCC2 tap %@ hit=%@ hard=%d scroll=%d",self.tapEligible?@"accepted":@"rejected",hit,hard,CCQuickScroll(hitView,host)]);
-  return self.tapEligible;
  }
  NSUInteger budget=1400; UIView *expanded=CCExpanded(host,0,&budget);
  // Some detailed controllers are UIKit presentations (Home accessory details).
@@ -321,9 +344,11 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
  if(self.visualActive) {
   [self.frozenFrame removeFromSuperview]; self.frozenFrame=nil;
   CGFloat original=self.originalAlpha;
-  [UIView performWithoutAnimation:^{host.alpha=original;}];
+  UIView *other=self.quickFadeSurface; CGFloat otherAlpha=self.quickOriginalAlpha;
+  [UIView performWithoutAnimation:^{host.alpha=original; if(other) other.alpha=otherAlpha;}];
  }
  self.visualActive=NO; self.busy=NO; self.rawTap=NO; self.rawPan=NO; self.quickAtStart=nil;
+ self.quickTouch=nil; self.quickTouchWindow=nil; self.quickTap=NO; self.quickPan=NO; self.quickFadeSurface=nil;
 }
 // Explicitly remove the verified QuickCC2 modal before asking SpringBoard
 // to dismiss CC; otherwise UIKit may consume the first dismiss at the modal.
@@ -345,9 +370,10 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
   });
  };
  // If native handling already removed the list, no extra modal dismissal.
- if(quick&&quick.presentingViewController&& !quick.isBeingDismissed) {
+ UIViewController *modal=(quick.navigationController.presentingViewController ? quick.navigationController : quick);
+ if(modal&&modal.presentingViewController&& !modal.isBeingDismissed) {
   CCLog(@"QuickCC2 dismiss verified list controller without animation");
-  [quick dismissViewControllerAnimated:NO completion:finish];
+  [modal dismissViewControllerAnimated:NO completion:finish];
  } else if(self.quickAtStart.isBeingDismissed) {
   // The native gesture may have started its own sheet dismissal. Give that
   // transition a bounded opportunity to finish, then request the full exit.
@@ -364,8 +390,8 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
 }
 -(void)close {
  UIWindow *host=self.host;
- if(!enabled||self.busy||!self.root.window||self.root.window!=host||!CCVisible(CCController())||!CCCanDismiss(CCController())) return;
- BOOL quickPath=(CCQuickList(host)!=nil||self.quickAtStart!=nil);
+ BOOL quickPath=(CCQuickList(host)!=nil||CCIsQuick(self.quickAtStart));
+ if(!enabled||self.busy||!host||(!quickPath&&self.root.window!=host)||!CCVisible(CCController())||!CCCanDismiss(CCController())) {CCLog(@"close rejected (state/visibility/selector)"); return;}
  self.busy=YES; self.rawTap=NO; self.rawPan=NO;
  NSUInteger token=++self.closeToken;
  if(fastDismiss) {
@@ -375,6 +401,11 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
  }
  self.originalAlpha=host.alpha;
  self.visualActive=YES;
+ if(quickPath) {
+  UIViewController *q=CCQuickList(host) ?: self.quickAtStart;
+  UIView *container=q.presentationController.containerView ?: q.viewIfLoaded;
+  if(container&&container.window&&container.window!=host) {self.quickFadeSurface=container;self.quickOriginalAlpha=container.alpha;CCLog(@"QuickCC2 foreign presentation surface fade");}
+ }
  // Freeze only the visible CC surface in memory for one short fade, so any
  // native collapse behind it is not visually exposed. Never save the snapshot.
  @try {
@@ -385,6 +416,7 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
  __weak CCExitTarget *weakSelf=self;
  [UIView animateWithDuration:dismissDuration delay:0 options:UIViewAnimationOptionCurveEaseOut|UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{
   host.alpha=.015;
+  if(self.quickFadeSurface) self.quickFadeSurface.alpha=.015;
  } completion:^(__unused BOOL finished){
   CCExitTarget *strong=weakSelf;
   if(!strong||strong.closeToken!=token||!strong.visualActive) return;
@@ -408,11 +440,62 @@ static UIView *CCExpanded(UIView *v, NSUInteger depth, NSUInteger *budget) {
   });
  }];
 }
+// Application-level capture is independent of the particular UIKit window
+// subclass used to present QuickCC2. It is active only for its verified list.
+-(void)observeQuickEvent:(UIEvent*)event {
+ if(!enabled||self.busy||!self.host||event.type!=UIEventTypeTouches) return;
+ if(overlayPresentationState==0&&!self.quickTouch&&!observedQuick) return;
+ UIViewController *list=CCQuickList(self.host);
+ NSSet<UITouch*> *touches=event.allTouches;
+ if(!list&&!self.quickTouch&&touches.count==1&&CCVisible(CCController())) {
+  UITouch *candidate=touches.anyObject; UIWindow *w=candidate.window;
+  if(w&&w!=self.host) {NSUInteger budget=100; list=CCFindQuickList(w.rootViewController,w,0,&budget);if(list){observedQuick=list;CCLog(@"QuickCC2 discovered in event window");}}
+  if(!list&&candidate.phase==UITouchPhaseBegan&&overlayPresentationState!=0&&!self.host.hidden&&NSClassFromString(@"QC2ListViewController")) CCLog([NSString stringWithFormat:@"QuickCC2 not active at application touch begin: window=%@ state=%ld",NSStringFromClass(w.class),(long)overlayPresentationState]);
+ }
+ if(!list&&!self.quickTouch) return;
+ if(touches.count!=1) {self.quickTouch=nil;self.quickTap=NO;self.quickPan=NO;self.quickAtStart=nil;return;}
+ UITouch *t=touches.anyObject;
+ if(t.phase==UITouchPhaseBegan) {
+  if(self.quickTouch==t) return; // same event reached the CC window too
+  self.quickTouch=nil; self.quickTap=NO; self.quickPan=NO; self.quickAtStart=nil;
+  if(!list||!CCVisible(CCController())) return;
+  UIWindow *window=t.window ?: list.view.window;
+  if(window!=list.view.window&&window!=self.host) return;
+  CGPoint point=[t locationInView:window];
+  UIView *hit=t.view ?: [window hitTest:point withEvent:event];
+  BOOL dimmer=CCQuickDimmer(hit,list,window);
+  BOOL hard=CCHardControl(hit,window)&&!dimmer;
+  BOOL scroll=CCQuickScroll(hit,window);
+  self.quickTouch=t;self.quickTouchWindow=window;self.quickStart=point;self.quickTime=t.timestamp;
+  self.quickAtStart=list;
+  self.quickTap=tapEnabled&&CCQuickBlank(hit,window,list,t);
+  self.quickPan=swipeEnabled&&pf_cc_quick_pan_start(hard,scroll,CGRectGetMaxY(window.bounds)-point.y);
+  CCLog([NSString stringWithFormat:@"QuickCC2 event begin window=%@ panelWindow=%@ state=%ld tap=%d pan=%d hard=%d scroll=%d",NSStringFromClass(window.class),NSStringFromClass(list.view.window.class),(long)overlayPresentationState,self.quickTap,self.quickPan,hard,scroll]);
+  return;
+ }
+ if(t!=self.quickTouch||!self.quickTouchWindow) return;
+ UIWindow *w=self.quickTouchWindow;
+ CGPoint p=[t locationInView:w];
+ CGFloat dx=p.x-self.quickStart.x,dy=p.y-self.quickStart.y;
+ if(hypot(dx,dy)>10) self.quickTap=NO;
+ BOOL firePan=self.quickPan&&pf_cc_early_edge(self.quickStart.y-CGRectGetMinY(w.bounds),w.bounds.size.height,dx,dy)&&(t.phase==UITouchPhaseMoved||t.phase==UITouchPhaseEnded);
+ if(firePan) {
+  self.quickPan=NO;self.quickTap=NO;self.quickTouch=nil;
+  CCLog(@"QuickCC2 application early swipe; full exit");[self close];return;
+ }
+ if(t.phase==UITouchPhaseEnded||t.phase==UITouchPhaseCancelled) {
+  BOOL fire=t.phase==UITouchPhaseEnded&&self.quickTap&&pf_cc_tap_end(dx,dy,t.timestamp-self.quickTime);
+  CCLog([NSString stringWithFormat:@"QuickCC2 event end accepted=%d cancelled=%d",fire,t.phase==UITouchPhaseCancelled]);
+  self.quickTap=NO;self.quickPan=NO;self.quickTouch=nil;
+  if(fire) [self close]; else self.quickAtStart=nil;
+ }
+}
 -(void)observeEvent:(UIEvent*)event {
  // Observe the originating CC window before native recognizers act. Do not consume
  // the event or suppress controls; the gesture recognizers remain a fallback.
  if(!enabled||event.type!=UIEventTypeTouches||self.busy) return;
  UIWindow *host=self.host; UIView *root=self.root;
+ if(CCQuickList(host)||self.quickTouch) return; // avoid duplicate recognition
  if(!root||root.window!=host||!CCVisible(CCController())||overlayPresentationState==0||(overlayPresentationState==3&&!CCQuickList(host)&&!self.quickAtStart)) return;
  NSSet<UITouch*> *touches=event.allTouches;
  if(touches.count!=1) {self.rawTouch=nil; self.rawTap=NO; self.rawPan=NO; return;}
@@ -455,7 +538,7 @@ static void CCInstall(UIViewController *vc) {
  if(!root||!window||window.hidden) return;
  CCExitTarget *t=objc_getAssociatedObject(window,&CCKey);
  activeOverlay=vc;
- if(t) {t.root=root; return;}
+ if(t) {t.root=root; activeTarget=t; return;}
  // Install on the CC window, so touches in the expanded overlay reach the recognizers.
  t=[CCExitTarget new]; t.root=root; t.host=window;
  {
@@ -467,10 +550,28 @@ static void CCInstall(UIViewController *vc) {
   t.pan.delegate=t; t.pan.maximumNumberOfTouches=1; t.pan.cancelsTouchesInView=NO;
   t.pan.delaysTouchesBegan=NO; t.pan.delaysTouchesEnded=NO; [window addGestureRecognizer:t.pan];
  }
- objc_setAssociatedObject(window,&CCKey,t,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+ objc_setAssociatedObject(window,&CCKey,t,OBJC_ASSOCIATION_RETAIN_NONATOMIC); activeTarget=t;
  CCLog([NSString stringWithFormat:@"installed root=%@ window=%@ controller=%@ dismiss=%d",NSStringFromClass(root.class),NSStringFromClass(window.class),NSStringFromClass([CCController() class]),CCCanDismiss(CCController())]);
 }
 %group CCExit
+%hook UIViewController
+-(void)presentViewController:(UIViewController*)vc animated:(BOOL)animated completion:(void(^)(void))completion {
+ UIViewController *candidate=vc;
+ if([vc isKindOfClass:UINavigationController.class]) candidate=((UINavigationController*)vc).topViewController;
+ if(CCIsQuick(candidate)&&activeTarget&&CCVisible(CCController())) {observedQuick=candidate;CCLog([NSString stringWithFormat:@"QuickCC2 modal present caller=%@ wrapper=%@",NSStringFromClass([self class]),NSStringFromClass(vc.class)]);}
+ %orig;
+}
+-(void)viewDidAppear:(BOOL)animated {
+ %orig;
+ if(CCIsQuick(self)&&activeTarget&&CCVisible(CCController())) {observedQuick=(UIViewController*)self; CCLog([NSString stringWithFormat:@"QuickCC2 view appeared window=%@",NSStringFromClass(((UIViewController*)self).view.window.class)]);}
+}
+%end
+%hook SpringBoard
+-(void)sendEvent:(UIEvent*)event {
+ [activeTarget observeQuickEvent:event];
+ %orig;
+}
+%end
 %hook CCUIModularControlCenterOverlayViewController
 -(void)viewDidAppear:(BOOL)animated {
  %orig; CCLoadPrefs(); CCLog(@"overlay viewDidAppear"); CCInstall((UIViewController*)self);
@@ -482,7 +583,7 @@ static void CCInstall(UIViewController *vc) {
  overlayPresentationState=state;
  // A native collapse may occur behind the frozen frame; only a full state=0 ends the exit.
  %orig; CCLog([NSString stringWithFormat:@"presentation state=%ld",(long)state]);
- if(state==0||state==3) {UIWindow *w=((UIViewController*)self).viewIfLoaded.window; CCExitTarget *target=w?objc_getAssociatedObject(w,&CCKey):nil; target.tapEligible=NO; target.panEligible=NO; if(state==0){[target restoreVisuals]; CCLog(@"CC fully dismissed");}}
+ if(state==0||state==3) {UIWindow *w=((UIViewController*)self).viewIfLoaded.window; CCExitTarget *target=w?objc_getAssociatedObject(w,&CCKey):nil; target.tapEligible=NO; target.panEligible=NO; if(state==0){[(target ?: activeTarget) restoreVisuals]; observedQuick=nil; CCLog(@"CC fully dismissed");}}
  __weak UIViewController *vc=(UIViewController*)self;
  dispatch_async(dispatch_get_main_queue(),^{ if(vc) CCInstall(vc); });
 }
@@ -490,7 +591,8 @@ static void CCInstall(UIViewController *vc) {
 %hook SBControlCenterWindow
 -(void)sendEvent:(UIEvent*)event {
  CCExitTarget *target=objc_getAssociatedObject(self,&CCKey);
- [target observeEvent:event];
+ if(CCQuickList(target.host)||target.quickTouch) [target observeQuickEvent:event];
+ else [target observeEvent:event];
  %orig;
 }
 %end
@@ -503,6 +605,6 @@ static void CCInstall(UIViewController *vc) {
  if(!NSClassFromString(@"CCUIModularControlCenterOverlayViewController"))
   dlopen("/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit",RTLD_LAZY|RTLD_LOCAL);
  if(NSClassFromString(@"CCUIModularControlCenterOverlayViewController")) {
-  %init(CCExit); CCLog(@"CCExit 0.1.2 loaded, overlay class found");
- } else CCLog(@"CCExit 0.1.2 loaded, overlay class missing");
+  %init(CCExit); CCLog(@"CCExit 0.1.3 loaded, overlay class found");
+ } else CCLog(@"CCExit 0.1.3 loaded, overlay class missing");
 }
