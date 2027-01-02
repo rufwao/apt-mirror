@@ -6,6 +6,7 @@
 #import <sys/stat.h>
 #import <string.h>
 #import "XMShared.h"
+#import "XMLinkIPC.h"
 #import "../core/xm_core.h"
 #import "../core/xm_diag.h"
 
@@ -290,6 +291,73 @@ static BOOL XMRouteMatches(id route,NSString *configured,EAAccessory *a){
     }@catch(__unused NSException *e){[self finish:@"mode-test-objective-c-exception"];}
 }
 @end
+// Device's own sanitized iOS 16 trace verified before=audio 0x19(+ACL),
+// supported=0x99, after=Wireless iAP 0x80 added. A direct OUTGOING request
+// may still fail because the official BLE wake normally causes incoming iAP.
+// Explicit-only single attempt, no pairing change, reconnect-all or guessed mask.
+static NSString *const XMServicePending=@"/var/mobile/Library/Preferences/com.rufwao.xmcontrol.beta7.service.pending.plist";
+static BOOL XMServiceCheckpoint(NSString *phase){
+    return [@{@"phase":phase,@"time":[NSDate date]} writeToFile:XMServicePending atomically:YES];
+}
+static NSNumber *XMUnsigned(id o,NSString *name){
+    @try{SEL sel=NSSelectorFromString(name);NSMethodSignature *m=[o methodSignatureForSelector:sel];
+        if(!m||m.numberOfArguments!=2)return nil;
+        if(m.methodReturnLength==sizeof(NSUInteger)&&(m.methodReturnType[0]=='Q'||m.methodReturnType[0]=='L'))return @(((NSUInteger(*)(id,SEL))objc_msgSend)(o,sel));
+        if(m.methodReturnLength==sizeof(unsigned int)&&m.methodReturnType[0]=='I')return @(((unsigned int(*)(id,SEL))objc_msgSend)(o,sel));
+        return nil;
+    }@catch(__unused NSException *e){return nil;}
+}
+static NSNumber *XMServiceSupported(id d){
+    @try{SEL sel=NSSelectorFromString(@"isServiceSupported:");NSMethodSignature *m=[d methodSignatureForSelector:sel];
+        if(!m||m.numberOfArguments!=3||m.methodReturnLength!=1||!(m.methodReturnType[0]=='B'||m.methodReturnType[0]=='c')||[m getArgumentTypeAtIndex:2][0]!='I')return nil;
+        return @(((BOOL(*)(id,SEL,unsigned int))objc_msgSend)(d,sel,0x80));
+    }@catch(__unused NSException *e){return nil;}
+}
+static BOOL XMServiceWakeDone=NO;
+static void XMServiceRequest(void){
+    static NSString *previousID;
+    NSDictionary *q=XMLinkIPCRead(XMLinkServiceRequestPath);NSString *rid=q[@"id"],*op=q[@"op"];
+    if(!XMLinkID(rid)||[rid isEqual:previousID]||!XMLinkRecent(q[@"time"],6)||![@[@"sample",@"wake"] containsObject:op])return;
+    previousID=rid;
+    NSMutableDictionary *out=[@{@"schema":@1,@"id":rid,@"time":[NSDate date],@"proofReady":@NO} mutableCopy];
+    if([NSFileManager.defaultManager fileExistsAtPath:XMServicePending]){out[@"wakeResult"]=@"checkpoint-blocked";XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES);return;}
+    if(![XMSettings()[@"Enabled"] boolValue]||![XMSettings()[@"EnableProbe"] boolValue]){out[@"wakeResult"]=@"manual-probe-disabled";XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES);return;}
+    if(!XMServiceCheckpoint(@"service-read")){out[@"wakeResult"]=@"could-not-save-checkpoint";XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES);return;}
+    @try{
+        id manager=XMGet(NSClassFromString(@"BluetoothManager"),@"sharedInstance");
+        id devices=XMGet(manager,@"connectedDevices");
+        NSMutableArray *matches=[NSMutableArray array];
+        if([devices isKindOfClass:NSArray.class]||[devices isKindOfClass:NSSet.class])
+            for(id d in devices)if(XMName(XMGet(d,@"name"))&&[XMUnsigned(d,@"vendorId") unsignedIntValue]==0x054c&&[XMUnsigned(d,@"productId") unsignedIntValue]==0x0de1)[matches addObject:d];
+        id target=matches.count==1?matches.firstObject:nil;
+        NSNumber *support=XMServiceSupported(target),*mask=XMUnsigned(target,@"connectedServices");
+        NSNumber *paired=XMBool(target,@"paired"),*connected=XMBool(target,@"connected");
+        NSArray *all=EAAccessoryManager.sharedAccessoryManager.connectedAccessories;
+        NSUInteger sony=0;
+        for(EAAccessory *e in all)if([e.protocolStrings containsObject:@"jp.co.sony.songpal.mdr.link2"]&&(XMName(e.name)||XMName(e.modelNumber)))sony++;
+        out[@"eaCount"]=@(all.count);out[@"sonyEA"]=@(sony);out[@"identityMatch"]=@(target!=nil);
+        if(support)out[@"supported"]=support;if(mask)out[@"mask"]=[NSString stringWithFormat:@"0x%llx",[mask unsignedLongLongValue]];
+        // The actual device log proved this service ID, support mask and
+        // before/after bit transition. Runtime must reconfirm target & support.
+        BOOL ready=target&&[paired boolValue]&&[connected boolValue]&&[support boolValue]&&mask&&([mask unsignedLongLongValue]&0x10)&&!([mask unsignedLongLongValue]&0x80)&&sony==0&&!XMServiceWakeDone;
+        out[@"proofReady"]=@(ready);
+        if([op isEqual:@"wake"]){
+            SEL s=NSSelectorFromString(@"connectWithServices:");NSMethodSignature *m=[target methodSignatureForSelector:s];
+            if(!ready||!m||m.numberOfArguments!=3||m.methodReturnType[0]!='v'||[m getArgumentTypeAtIndex:2][0]!='I'){out[@"wakeResult"]=@"runtime-gate-blocked";}
+            else if(!XMServiceCheckpoint(@"explicit-wireless-iap-request")){out[@"wakeResult"]=@"could-not-save-checkpoint";}
+            else{
+                XMServiceWakeDone=YES;out[@"proofReady"]=@NO;
+                ((void(*)(id,SEL,unsigned int))objc_msgSend)(target,s,0x80);
+                out[@"wakeResult"]=@"requested";
+                // Leave durable marker through the asynchronous connect window,
+                // with no automatic retry when control data does not appear.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC),dispatch_get_main_queue(),^{[NSFileManager.defaultManager removeItemAtPath:XMServicePending error:nil];});
+                XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES);return;
+            }
+        }
+    }@catch(__unused NSException *e){out[@"wakeResult"]=@"objc-exception";}
+    if(XMLinkIPCWrite(XMLinkServiceResultPath,out,XMLINK_SERVICE_RES))[NSFileManager.defaultManager removeItemAtPath:XMServicePending error:nil];
+}
 __attribute__((constructor)) static void XMInitialize(void){
     if(![NSProcessInfo.processInfo.processName isEqualToString:@"SpringBoard"])return;
     // No hardware APIs are invoked here or by preference changes.
@@ -297,8 +365,9 @@ __attribute__((constructor)) static void XMInitialize(void){
         XMControlBroker *b=XMControlBroker.shared;
         b.snapshot[@"diagnosticResult"]=XMCheckpointExists()?@"interrupted-checkpoint-locked":@"awaiting-manual-diagnosis";
         [b publish];XMSignal(XM_SB_DIAG,1);XMRecord(@"broker",@"recovery-boot-no-private-apis",1);
-        static int refreshToken,modeToken;
+        static int refreshToken,serviceToken;
         notify_register_dispatch(XM_REFRESH_REQUEST,&refreshToken,dispatch_get_main_queue(),^(__unused int t){[b refresh];});
-        notify_register_dispatch(XM_MODE_TEST_REQUEST,&modeToken,dispatch_get_main_queue(),^(__unused int t){[b testTransparency];});
+        // Legacy diagnostic mode setter is not registered: companion exclusively owns commands.
+        notify_register_dispatch(XMLINK_SERVICE_REQ,&serviceToken,dispatch_get_main_queue(),^(__unused int t){XMServiceRequest();});
     });
 }

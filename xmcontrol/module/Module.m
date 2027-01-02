@@ -1,12 +1,11 @@
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import "../native/XMShared.h"
+#import "../native/XMLinkIPC.h"
 #import "../core/xm_core.h"
 
 // Use the actual Theos ControlCenterUIKit protocol declarations.
 #import <ControlCenterUIKit/CCUIContentModule-Protocol.h>
-static id broker(void){Class c=NSClassFromString(@"XMControlBroker");SEL s=NSSelectorFromString(@"shared");return c&&[c respondsToSelector:s]?((id(*)(id,SEL))objc_msgSend)(c,s):nil;}
-static void invoke(NSString *name,id arg){id b=broker();SEL s=NSSelectorFromString(name);if(!b||![b respondsToSelector:s])return;if(arg)((void(*)(id,SEL,id))objc_msgSend)(b,s,arg);else ((void(*)(id,SEL))objc_msgSend)(b,s);}
 static UIColor *colorFor(NSInteger m){
   if(m==XM_NC)return UIColor.systemBlueColor;
   if(m==XM_WIND)return UIColor.systemPurpleColor;
@@ -18,7 +17,7 @@ static NSString *glyphFor(NSInteger m){
 }
 static NSString *batteryText(NSDictionary *s,NSString *k){
     id v=s[k];if(![v isKindOfClass:NSNumber.class])return @"--";
-    NSDate *date=s[[k stringByAppendingString:@"Time"]];BOOL old=![s[@"connected"] boolValue]||![date isKindOfClass:NSDate.class]||-[date timeIntervalSinceNow]>1800;
+    NSDate *date=s[[k stringByAppendingString:@"Time"]];BOOL old=!XMLinkStateReady(s)||![date isKindOfClass:NSDate.class]||-[date timeIntervalSinceNow]>1800;
     return [NSString stringWithFormat:@"%@%%%@",v,old?@"*":@""];
 }
 @interface XMContentController : UIViewController <CCUIContentModuleContentViewController>
@@ -30,6 +29,8 @@ static NSString *batteryText(NSDictionary *s,NSString *k){
 @property(nonatomic,strong) NSArray<UIButton *> *choices;
 @property(nonatomic,strong) UISwitch *wind;
 @property(nonatomic) BOOL expanded;
+@property(nonatomic) int stateToken;
+@property(nonatomic,copy) NSString *pendingID;
 @end
 @implementation XMContentController
 -(CGFloat)preferredExpandedContentWidth{return MIN(UIScreen.mainScreen.bounds.size.width-40,350);}
@@ -54,16 +55,18 @@ static NSString *batteryText(NSDictionary *s,NSString *k){
   self.wind=[UISwitch new];self.wind.onTintColor=UIColor.systemPurpleColor;[self.wind addTarget:self action:@selector(windChanged) forControlEvents:UIControlEventValueChanged];[windRow addArrangedSubview:self.wind];[self.panel addArrangedSubview:windRow];
   self.refresh=[UIButton buttonWithType:UIButtonTypeSystem];[self.refresh setTitle:@"↻  バッテリーを更新" forState:UIControlStateNormal];self.refresh.titleLabel.font=[UIFont systemFontOfSize:14];[self.refresh addTarget:self action:@selector(refreshNow) forControlEvents:UIControlEventTouchUpInside];[self.panel addArrangedSubview:self.refresh];
   self.note=[UILabel new];self.note.font=[UIFont systemFontOfSize:10];self.note.textAlignment=NSTextAlignmentCenter;self.note.textColor=UIColor.secondaryLabelColor;self.note.text=@"状態確認中";[self.panel addArrangedSubview:self.note];
-  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(redraw) name:@"XMControlStateUpdated" object:nil];[self redraw];
+  __weak XMContentController *weakSelf=self;int tok=0;if(notify_register_dispatch(XMLINK_STATE_CHANGED,&tok,dispatch_get_main_queue(),^(__unused int t){[weakSelf redraw];})==NOTIFY_STATUS_OK)self.stateToken=tok;[self redraw];
 }
--(void)dealloc{[[NSNotificationCenter defaultCenter] removeObserver:self];}
--(void)viewWillAppear:(BOOL)a{[super viewWillAppear:a];invoke(@"refreshConnection",nil);[self redraw];}
+-(void)dealloc{if(self.stateToken)notify_cancel(self.stateToken);}
+-(void)viewWillAppear:(BOOL)a{[super viewWillAppear:a];[self redraw];}
 -(void)willTransitionToExpandedContentMode:(BOOL)x{self.expanded=x;[self redraw];}
 -(void)viewDidLayoutSubviews{[super viewDidLayoutSubviews];self.collapsed.frame=self.view.bounds;}
 -(void)redraw{
     if(!self.isViewLoaded)return;
-    NSDictionary *s=XMReadSnapshot()?:@{};NSDictionary *settings=XMSettings();
-    NSInteger m=s[@"mode"]?[s[@"mode"] integerValue]:XM_MODE_UNKNOWN;
+    NSDictionary *s=XMLinkIPCRead(XMLinkStatePath)?:@{};NSDictionary *settings=XMSettings();
+    if([s[@"ackID"] isEqual:self.pendingID]&&![s[@"busy"] boolValue])self.pendingID=nil;
+    BOOL ready=XMLinkStateReady(s)&&![s[@"busy"] boolValue]&&[s[@"modeConfirmed"] boolValue]&&[settings[@"Enabled"] boolValue]&&[settings[@"CCEnabled"] boolValue]&&!self.pendingID;
+    NSInteger m=XMLinkStateReady(s)&&[s[@"modeConfirmed"] boolValue]?[s[@"mode"] integerValue]:XM_DISCONNECTED;
     self.collapsed.hidden=self.expanded;self.panel.hidden=!self.expanded;
     self.view.backgroundColor=UIColor.clearColor;
     self.collapsed.backgroundColor=UIColor.clearColor;self.collapsed.layer.cornerRadius=0;
@@ -71,17 +74,24 @@ static NSString *batteryText(NSDictionary *s,NSString *k){
     UIColor *glyphColor=m==XM_NC?UIColor.systemBlueColor:m==XM_WIND?UIColor.systemPurpleColor:m==XM_DISCONNECTED?UIColor.lightGrayColor:UIColor.whiteColor;
     self.collapsed.tintColor=[glyphColor colorWithAlphaComponent:([s[@"modeConfirmed"] boolValue]||m==XM_DISCONNECTED||m==XM_CONNECTING)?1.0:0.85];
     UIImage *im=[UIImage systemImageNamed:glyphFor(m) withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightSemibold]];[self.collapsed setImage:im forState:UIControlStateNormal];
-    self.collapsed.enabled=NO; // Recovery edition: read-only CC surface.
+    self.collapsed.enabled=ready;
     self.battery.hidden=![settings[@"ShowBattery"] boolValue];self.battery.text=[NSString stringWithFormat:@"L %@   R %@   Case %@",batteryText(s,@"left"),batteryText(s,@"right"),batteryText(s,@"case")];
-    self.refresh.hidden=YES;
-    for(UIButton *b in self.choices){BOOL picked=(b.tag==m)||(b.tag==XM_NC&&m==XM_WIND);b.backgroundColor=picked?colorFor(m):UIColor.tertiarySystemFillColor;b.layer.cornerRadius=12;b.tintColor=picked&&m==XM_TRANSPARENCY?UIColor.blackColor:UIColor.labelColor;b.enabled=[settings[@"Enabled"] boolValue]&&[settings[@"CCEnabled"] boolValue]&&[settings[@"EnableProbe"] boolValue]&&[s[@"routeReady"] boolValue];}
+    self.refresh.hidden=![settings[@"ShowRefresh"] boolValue];self.refresh.enabled=ready;
+    for(UIButton *b in self.choices){BOOL picked=(b.tag==m)||(b.tag==XM_NC&&m==XM_WIND);b.backgroundColor=picked?colorFor(m):UIColor.tertiarySystemFillColor;b.layer.cornerRadius=12;b.tintColor=picked&&m==XM_TRANSPARENCY?UIColor.blackColor:UIColor.labelColor;b.enabled=ready;}
     self.wind.enabled=NO;self.wind.on=m==XM_WIND; // Wind writes need runtime capability/layout confirmation.
-    self.note.text=[s[@"checkpointPending"] boolValue]?@"中断検知・設定からログ共有":[s[@"targetConfirmed"] boolValue]?@"経路確認済み・設定で明示テスト":@"復旧診断版・設定から手動診断";
+    self.note.text=self.pendingID?@"応答待ち":ready?@"Link接続中・確認済み":@"XMControl Linkで接続してください";
 }
--(void)tap{invoke(@"tap",nil);[self redraw];}
--(void)select:(UIButton *)b{invoke(@"select:",@(b.tag));}
--(void)windChanged{invoke(@"select:",@(self.wind.on?XM_WIND:XM_NC));}
--(void)refreshNow{/* Disabled in recovery edition. */}
+-(void)send:(NSString *)op{
+    if(self.pendingID)return;
+    NSDictionary *s=XMLinkIPCRead(XMLinkStatePath);
+    self.pendingID=XMLinkSendCommand(op,s);
+    if(self.pendingID){NSString *rid=self.pendingID;__weak XMContentController *weakSelf=self;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,6*NSEC_PER_SEC),dispatch_get_main_queue(),^{XMContentController *v=weakSelf;if([v.pendingID isEqual:rid]){v.pendingID=nil;[v redraw];v.note.text=@"Linkから応答なし";}});}
+    [self redraw];
+}
+-(void)tap{NSDictionary *s=XMLinkIPCRead(XMLinkStatePath);[self send:[s[@"mode"] integerValue]==XM_NC?@"transparency":@"nc"];}
+-(void)select:(UIButton *)b{[self send:b.tag==XM_NC?@"nc":b.tag==XM_OFF?@"off":@"transparency"];}
+-(void)windChanged{[self redraw];}
+-(void)refreshNow{[self send:@"refresh"];}
 @end
 @interface XMControlModule : NSObject <CCUIContentModule>
 @property(nonatomic,strong) XMContentController *controller;
