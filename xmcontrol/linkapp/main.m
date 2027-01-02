@@ -38,7 +38,7 @@ static NSString *XMModeText(int value){
 @property(nonatomic) NSUInteger proofConnectionID,proofCandidateID;
 @property(nonatomic) unsigned leftSerial,rightSerial,caseSerial,modeSerial;
 @property(nonatomic) int commandNotifyToken,serviceNotifyToken;
-@property(nonatomic) BOOL ipcEnabled,serviceReady,wakePending,initialComplete,ownerAcknowledged;
+@property(nonatomic) BOOL ipcEnabled,serviceReady,wakePending,wakeSettling,initialComplete,ownerAcknowledged;
 @property(nonatomic,strong) NSMutableString *log;
 @property(nonatomic,strong) EASession *session;
 @property(nonatomic,strong) EAAccessory *accessory;
@@ -100,7 +100,7 @@ static NSString *XMModeText(int value){
     self.batteryLabel.text=[NSString stringWithFormat:@"L %@   R %@   Case %@\nモード: %@",XMBatteryText(_link.left),XMBatteryText(_link.right),XMBatteryText(_link.case_battery),XMModeText(_link.mode)];
     BOOL ready=self.initialComplete&&self.session!=nil&&!self.busy&&!_link.failed&&_link.done&&[self.leaseUntil timeIntervalSinceNow]>0;
     for(UIButton *b in self.modeButtons)b.enabled=ready;
-    self.startButton.enabled=!self.busy&&!self.wakePending;self.pickerButton.enabled=!self.busy&&!self.session&&!self.wakePending;self.wakeButton.enabled=self.serviceReady&&!self.busy&&!self.session&&!self.wakePending;
+    self.startButton.enabled=!self.busy&&!self.wakePending&&!self.wakeSettling;self.pickerButton.enabled=!self.busy&&!self.session&&!self.wakePending&&!self.wakeSettling;self.wakeButton.enabled=self.serviceReady&&!self.busy&&!self.session&&!self.wakePending&&!self.wakeSettling;
 }
 -(void)publishState{
     if(!self.ipcEnabled)return;
@@ -147,10 +147,10 @@ static NSString *XMModeText(int value){
     if(![s[@"id"] isEqual:self.serviceID]||!XMLinkRecent(s[@"time"],8))return;
     self.serviceReady=[s[@"proofReady"] isEqual:@YES];self.proofConnectionID=[s[@"exactEA"] isEqual:@YES]?[s[@"proofConnectionID"] unsignedIntegerValue]:0;BOOL pending=self.wakePending;self.wakePending=NO;[self updateDisplay];
     [self record:[NSString stringWithFormat:@"service evidence supported=%@ mask=%@ ea=%@ matched=%@ proof=%@ wake=%@ exactEA=%@ sonitusOff=%@",s[@"supported"]?:@"?",s[@"mask"]?:@"?",s[@"eaCount"]?:@"?",s[@"identityMatch"]?:@"?",s[@"proofReady"]?:@"?",s[@"wakeResult"]?:@"--",s[@"exactEA"]?:@"?",s[@"sonitusOff"]?:@"?"]];
-    if(pending){if([s[@"wakeResult"] isEqual:@"requested"]){self.stateLabel.text=@"接続要求済み。データ接続を待機中";dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{if(!self.busy&&!self.session)[self start];});}else self.stateLabel.text=@"接続要求は安全条件で停止しました";}
+    if(pending){if([s[@"wakeResult"] isEqual:@"requested"]){self.stateLabel.text=@"接続要求済み。安全確認が終わるまで待機中";self.wakeSettling=YES;[self updateDisplay];dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{self.wakeSettling=NO;[self updateDisplay];if(!self.busy&&!self.session&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive)[self start];});}else self.stateLabel.text=@"接続要求は安全条件で停止しました";}
 }
 -(void)wake{
-    if(self.busy||self.session||self.wakePending||!self.serviceReady)return;
+    if(self.busy||self.session||self.wakePending||self.wakeSettling||!self.serviceReady)return;
     UIAlertController *a=[UIAlertController alertControllerWithTitle:@"データ接続テスト" message:@"既に実機で相関を確認できたSony用サービスのみ、一度接続を要求します。ペアリング解除・再接続の強制は行いません。" preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel handler:nil]];
     [a addAction:[UIAlertAction actionWithTitle:@"接続テスト" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){self.wakePending=YES;[self updateDisplay];[self serviceRequest:@"wake"];NSString *request=self.serviceID;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(self.wakePending&&[self.serviceID isEqual:request]){self.wakePending=NO;self.serviceReady=NO;self.stateLabel.text=@"接続要求への応答なし。再試行しません";[self updateDisplay];}});}]];
@@ -166,7 +166,7 @@ static NSString *XMModeText(int value){
 -(BOOL)leaseValid{if(!self.session)return NO;if(NSProcessInfo.processInfo.systemUptime>=self.leaseUptime||[self.leaseUntil timeIntervalSinceNow]<=0){[self stopWith:@"通信期限切れ"];return NO;}return YES;}
 -(void)foreground:(NSNotification *)n{(void)n;if(self.session)[self leaseValid];}
 -(void)start{
-    if(self.busy||self.wakePending)return;
+    if(self.busy||self.wakePending||self.wakeSettling)return;
     if(!self.session&&!self.ownerAcknowledged){UIAlertController *a=[UIAlertController alertControllerWithTitle:@"通信の競合防止" message:@"Sonitusを一時OFFにし、Sound Connectを完全に終了しましたか？ 他の機器での制御も停止してください。" preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel handler:nil]];[a addAction:[UIAlertAction actionWithTitle:@"確認して開始" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){self.ownerAcknowledged=YES;[self start];}]];[self presentViewController:a animated:YES completion:nil];return;}
     if(self.session&&![self leaseValid])return;
     if(self.session){BOOL found=NO;for(EAAccessory *v in EAAccessoryManager.sharedAccessoryManager.connectedAccessories)if(v.connectionID&&v.connectionID==self.proofConnectionID&&[v.protocolStrings containsObject:XMProtocol])found=YES;if(!found){[self stopWith:@"通信対象の再確認失敗"];return;}if(!xm_link_begin_read(&_link)){self.commandStatus=@"rejected";[self publishState];return;}self.busy=YES;self.stateLabel.text=@"残量・モード更新中";[self updateDisplay];[self publishState];[self sendCurrent];return;}
@@ -267,7 +267,7 @@ static NSString *XMModeText(int value){
         self.commandStatus=_link.op==XM_LINK_MODE?(_link.mode_change_confirmed?@"complete":@"unconfirmed"):(_link.partial?@"partial":@"complete");
         self.stateLabel.text=_link.op==XM_LINK_MODE?(_link.mode_change_confirmed?@"切替・読戻し一致":@"切替は確認できませんでした"):(_link.partial?@"一部の読取が未確認・接続維持中":@"残量読取完了・接続維持中（最大5分）");
         [self record:[NSString stringWithFormat:@"batch done op=%d L=%d R=%d case=%d mode=%d ncValue=%d confirmedChange=%d",_link.op,_link.left,_link.right,_link.case_battery,_link.mode,_link.nc_value,_link.mode_change_confirmed]];
-        [self flush];[self updateDisplay];[self publishState];[self serviceRequest:@"sample"];
+        [self flush];[self updateDisplay];[self publishState];
     }else if(e&XM_LINK_SEND)[self sendCurrent];
 }
 -(void)consume:(const xm_frame *)f{
