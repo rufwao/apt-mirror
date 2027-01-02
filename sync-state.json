@@ -17,7 +17,37 @@
       "metadata_repaired": true,
       "license_file": "dev.water888.youmod-LICENSE.txt",
       "source_url": "https://github.com/Tonwalter888/YouMod/tree/4be85ed50ab99635d8a68bb17518dbfbf371b58a",
-      "source_archive": "https://github.com/Tonwalter888/YouMod/archive/4be85ed50ab99635d8a68bb17518dbfbf371b58a.tar.gz"
+      "source_archive": "https://github.com/Tonwalter888/YouMod/archive/4be85ed50ab99635d8a68bb17518dbfbf371b58a.tar.gz",
+      "changelog": [
+        {
+          "version": "1:2.1+20270101.1",
+          "upstream_version": "2027.1.1-1",
+          "product_version": "2.1",
+          "source_commit": "4be85ed50ab99635d8a68bb17518dbfbf371b58a",
+          "original_sha256": "c049c004153b55f6f6af3812adc57d1fcdd3bd562f7c01da96275c15e0bd65ed",
+          "base_version": "1:2.1+20261231.1",
+          "base_commit": "33e7ed6f559f852d77d41adbca3a727a2a6236e4",
+          "kind": "maintenance",
+          "commits": [
+            {
+              "id": "12b203d",
+              "title": "fix: fix building debs"
+            },
+            {
+              "id": "4be85ed",
+              "title": "chore: get rid of temporary scripts"
+            }
+          ],
+          "files": [
+            ".github/workflows/build.yml",
+            "control",
+            "tools/add-loc-225-pipcaptions.py",
+            "tools/run-loc.sh"
+          ],
+          "file_count": 4,
+          "commit_count": 2
+        }
+      ]
     },
     {
       "name": "DockFit",
