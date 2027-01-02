@@ -1,16 +1,17 @@
 # 現在の進捗・検証記録
 
-更新: 2027-01-02。基準はDockFit 0.1.0 / CCExit 0.1.1。
+更新: 2027-01-02。基準はDockFit 0.1.0 / CCExit 0.1.2。
 
 ## 公開済みビルド
 
 | 名前 | Package | バージョン | ソースcommit |
 |---|---|---|---|
 | DockFit | com.rufwao.dockfit | 0.1.0 | 430754b85070cd005cc0aa618f38562138d3bcc9 |
-| CCExit | com.rufwao.ccexit | 0.1.1 | 86b35140b2bbe2b918b4e2cf5378e0e058f8c80b |
+| CCExit | com.rufwao.ccexit | 0.1.2 | ab5a7036d3e258a834abab2a9a625f76bdf658cb |
 
 DockFit SHA256: `16a4b33c7f5fdb1e75de69bb14aa5298c28ffe69974f0025969061b36e96ff09`
-CCExit SHA256: `6c19e66897c859ef64cb6f8a4ccb2860082d9763cafc2b85c9768f4b95a0191c`
+CCExit 0.1.2 SHA256: `d6fdb552a0aa4ad556387ab52fed4b28595a5597bf135c915f2da951ea280fa5`
+0.1.2の[ビルド](https://github.com/rufwao/apt-mirror/actions/runs/53289128588)と[公開同期](https://github.com/rufwao/apt-mirror/actions/runs/53289870648)成功。47ホストテスト、公開manifest・Packages・ダウンロードDEBのSHA一致、設定plist同梱、DockFitのハッシュ保持を確認。QuickCC2実機確認は未実施。
 0.1.1の[ビルド](https://github.com/rufwao/apt-mirror/actions/runs/53219248077)成功、41個のホスト論理assert、arm64/arm64e、SpringBoard filter、DEBコントロール・設定plistを確認。公開APT manifest・Packages・実ダウンロードのSHA一致を確認。DockFitの実際に配布したDEBは前版とバイト単位で同一。成功したソースcommitはmanifestに記録される。
 
 ## 実機による経緯（2027-01-02）
