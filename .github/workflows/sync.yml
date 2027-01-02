@@ -2,7 +2,7 @@ name: Sync rootless APT mirror
 on:
   workflow_dispatch:
   workflow_run:
-    workflows: ["Build experimental rootless tweaks", "Build PhotoShuffleFix"]
+    workflows: ["Build experimental rootless tweaks", "Build PhotoShuffleFix", "Publish XMControl validation package"]
     types: [completed]
     branches: [main]
   schedule:

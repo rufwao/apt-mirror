@@ -224,7 +224,8 @@ def local_custom(out, folder, expected, source_root):
 
 def local_poc(out):
     return local_custom(out, "poc-debs", {"com.rufwao.dockfit":"DockFit","com.rufwao.ccexit":"CCExit"}, "tweak-poc/{name}") + local_custom(
-        out, "shuffle-debs", {"com.rufwao.photoshufflefix":"PhotoShuffleFix"}, "photo-shuffle")
+        out, "shuffle-debs", {"com.rufwao.photoshufflefix":"PhotoShuffleFix"}, "photo-shuffle") + local_custom(
+        out, "xmcontrol-debs", {"com.rufwao.xmcontrol":"XMControl"}, "xmcontrol")
 
 def index(out, manifest, previous_youmod=None):
     packages=subprocess.check_output(["dpkg-scanpackages","--multiversion","debs","/dev/null"],cwd=out)

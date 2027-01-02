@@ -1,0 +1,78 @@
+name: Publish XMControl validation package
+on:
+  push:
+    branches: [main]
+    paths: ['xmcontrol/release.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: xmcontrol-publication
+  cancel-in-progress: false
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check exact approved source and successful CI run
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          d=json.loads(Path("xmcontrol/release.json").read_text())
+          assert d["package"]=="com.rufwao.xmcontrol"
+          assert isinstance(d["run_id"], int) and d["run_id"]>0
+          assert re.fullmatch(r"[0-9a-f]{40}", d["source_commit"])
+          assert re.fullmatch(r"[0-9a-f]{64}", d["sha256"])
+          assert re.fullmatch(r"\d+\.\d+\.\d+~beta\d+",d["version"])
+          assert d["file"]==f'{d["package"]}_{d["version"]}_iphoneos-arm64.deb'
+          subprocess.run(["git","merge-base","--is-ancestor",d["source_commit"],"HEAD"],check=True)
+          run=json.loads(subprocess.check_output(["gh","api",f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{d["run_id"]}']))
+          assert run["head_sha"]==d["source_commit"] and run["conclusion"]=="success" and run["name"]=="XMControl instrumented native build"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out: out.write(f'run_id={d["run_id"]}\n')
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.release.outputs.run_id }}
+          name: xmcontrol-internal-device-probe
+          path: verified-xmcontrol/
+      - name: Validate and stage only approved XMControl DEB
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,subprocess,shutil
+          from pathlib import Path
+          d=json.loads(Path("xmcontrol/release.json").read_text())
+          incoming=Path("verified-xmcontrol")
+          assert {p.name for p in incoming.iterdir()}=={d["file"]}
+          src=incoming/d["file"]
+          assert hashlib.sha256(src.read_bytes()).hexdigest()==d["sha256"]
+          for k,v in [("Package",d["package"]),("Version",d["version"]),("Architecture","iphoneos-arm64")]:
+              assert subprocess.check_output(["dpkg-deb","-f",str(src),k],text=True).strip()==v
+          folder=Path("xmcontrol-debs")
+          folder.mkdir(exist_ok=True)
+          dest=folder/d["file"]
+          if dest.exists():
+              assert hashlib.sha256(dest.read_bytes()).hexdigest()==d["sha256"],"refuse same-version overwrite"
+          else: shutil.copyfile(src,dest)
+          manifest=[{k:d[k] for k in ("package","version","file","sha256","source_commit")}]
+          (folder/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          PY
+          git add xmcontrol-debs/
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Store verified XMControl validation package'
+          git pull --rebase origin main
+          git push origin HEAD:main
