@@ -282,7 +282,12 @@ def main():
         old={k:m["version"] for k,m in previous.items()}
         for m in manifest:
             if m["package"] in old:
-                subprocess.run(["dpkg","--compare-versions",m["version"],"ge",old[m["package"]]],check=True)
+                # One narrowly authorized emergency rollback: beta3 caused a device Safe Mode loop.
+                # No other downgrade (including a different binary of these versions) is accepted.
+                prev=previous[m["package"]]
+                withdrawn=(m["package"]=="com.rufwao.xmcontrol" and prev["version"]=="0.1.0~beta3" and prev["published_sha256"]=="24976ec182d283907b7c1b9f58b0ab2efdcab9aa4a3c7a7a0079625994bcc7d6" and m["version"]=="0.1.0~beta2" and m["published_sha256"]=="43b394fffa57d353c8e79bf609f0caa551c14574aa64a08bc687756624062e08")
+                if not withdrawn:
+                    subprocess.run(["dpkg","--compare-versions",m["version"],"ge",old[m["package"]]],check=True)
     index(out,manifest,previous.get(youmod_changelog.PACKAGE))
     print(json.dumps(manifest,indent=2))
 if __name__=="__main__": main()
