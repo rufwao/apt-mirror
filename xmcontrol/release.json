@@ -1,8 +1,8 @@
 {
-  "run_id": 53311101236,
-  "source_commit": "f122cbbafdd91bd672c3824fbd376cfb3ce7d1ce",
-  "sha256": "8753158cdffa2b1c71a05d6939dcf056b7bda3cd47c7e491e81f7a04eac6fc46",
+  "run_id": 53312794983,
+  "source_commit": "1d9d49df4f215002b78f64e5eafcae6c0d4ed6e1",
+  "sha256": "63d674fd7c0b4ae8c7fd58a20211b14c3bce8df1171e7fc9d1e07ad480af4a1b",
   "package": "com.rufwao.xmcontrol",
-  "version": "0.1.0~beta4",
-  "file": "com.rufwao.xmcontrol_0.1.0~beta4_iphoneos-arm64.deb"
+  "version": "0.1.0~beta5",
+  "file": "com.rufwao.xmcontrol_0.1.0~beta5_iphoneos-arm64.deb"
 }
