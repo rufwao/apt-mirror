@@ -18,6 +18,9 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror xmcontrol/core/xm_core.c xmcontrol/tests/test_core.c -o /tmp/xmcontrol-test
           /tmp/xmcontrol-test
+          cc -std=c11 -Wall -Wextra -Werror xmcontrol/tests/test_diag.c -o /tmp/xmcontrol-diag-test
+          /tmp/xmcontrol-diag-test
+          python3 xmcontrol/tests/test_recovery.py
       - name: Set up pinned Theos, signed MacPorts tools and Xcode SDK
         run: |
           curl --fail --location --retry 2 https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg -o "$RUNNER_TEMP/MacPorts.pkg"

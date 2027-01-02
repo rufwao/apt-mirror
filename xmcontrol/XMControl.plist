@@ -1,1 +1,1 @@
-{ Filter = { Mode = "Any"; Executables = ( "SpringBoard", "BatteriesWidgetExtension", "BatteriesAvocadoWidgetExtension" ); Bundles = ( "com.apple.springboard", "com.apple.Batteries.BatteriesWidgetExtension", "com.apple.Batteries.BatteriesAvocadoWidgetExtension" ); }; }
+{ Filter = { Bundles = ( "com.apple.springboard" ); }; }

@@ -71,17 +71,17 @@ static NSString *batteryText(NSDictionary *s,NSString *k){
     UIColor *glyphColor=m==XM_NC?UIColor.systemBlueColor:m==XM_WIND?UIColor.systemPurpleColor:m==XM_DISCONNECTED?UIColor.lightGrayColor:UIColor.whiteColor;
     self.collapsed.tintColor=[glyphColor colorWithAlphaComponent:([s[@"modeConfirmed"] boolValue]||m==XM_DISCONNECTED||m==XM_CONNECTING)?1.0:0.85];
     UIImage *im=[UIImage systemImageNamed:glyphFor(m) withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightSemibold]];[self.collapsed setImage:im forState:UIControlStateNormal];
-    self.collapsed.enabled=[settings[@"Enabled"] boolValue]&&[settings[@"CCEnabled"] boolValue];
+    self.collapsed.enabled=NO; // Recovery edition: read-only CC surface.
     self.battery.hidden=![settings[@"ShowBattery"] boolValue];self.battery.text=[NSString stringWithFormat:@"L %@   R %@   Case %@",batteryText(s,@"left"),batteryText(s,@"right"),batteryText(s,@"case")];
-    self.refresh.hidden=![settings[@"ShowRefresh"] boolValue];
+    self.refresh.hidden=YES;
     for(UIButton *b in self.choices){BOOL picked=(b.tag==m)||(b.tag==XM_NC&&m==XM_WIND);b.backgroundColor=picked?colorFor(m):UIColor.tertiarySystemFillColor;b.layer.cornerRadius=12;b.tintColor=picked&&m==XM_TRANSPARENCY?UIColor.blackColor:UIColor.labelColor;b.enabled=[settings[@"Enabled"] boolValue]&&[settings[@"CCEnabled"] boolValue]&&[settings[@"EnableProbe"] boolValue]&&[s[@"routeReady"] boolValue];}
     self.wind.enabled=NO;self.wind.on=m==XM_WIND; // Wind writes need runtime capability/layout confirmation.
-    self.note.text=![settings[@"EnableProbe"] boolValue]?@"設定で実機検証を有効にしてください":![s[@"connected"] boolValue]?@"未接続":![s[@"accessoryReady"] boolValue]?@"接続済み・Sony通信待ち":![s[@"routeReady"] boolValue]?@"Sonitusの操作経路未確認":![s[@"modeConfirmed"] boolValue]?@"モード確認待ち":@"風低減の切替は検証待ち";
+    self.note.text=[s[@"checkpointPending"] boolValue]?@"中断検知・設定からログ共有":[s[@"targetConfirmed"] boolValue]?@"経路確認済み・設定で明示テスト":@"復旧診断版・設定から手動診断";
 }
 -(void)tap{invoke(@"tap",nil);[self redraw];}
 -(void)select:(UIButton *)b{invoke(@"select:",@(b.tag));}
 -(void)windChanged{invoke(@"select:",@(self.wind.on?XM_WIND:XM_NC));}
--(void)refreshNow{invoke(@"refresh",nil);}
+-(void)refreshNow{/* Disabled in recovery edition. */}
 @end
 @interface XMControlModule : NSObject <CCUIContentModule>
 @property(nonatomic,strong) XMContentController *controller;

@@ -38,4 +38,10 @@
 -(void)setPreferenceValue:(id)v specifier:(PSSpecifier *)s{XMSetSetting([s propertyForKey:@"key"],v);}
 -(void)showDiagnostics{[self.navigationController pushViewController:[XMReportView new] animated:YES];}
 -(void)refreshNow{notify_post(XM_REFRESH_REQUEST);}
+-(void)testTransparency{
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"外音取り込みテスト" message:@"先に純正SonitusでNCに切り替え、手動診断を実行してから15秒以上待ってください。条件が不明なら実行されません。テスト中はSonitusやSound Connectを操作しないでください。" preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"一度だけ試す" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *x){notify_post(XM_MODE_TEST_REQUEST);}]];
+    [self presentViewController:a animated:YES completion:nil];
+}
 @end
