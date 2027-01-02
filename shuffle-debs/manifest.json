@@ -2,9 +2,9 @@
   {
     "name": "PhotoShuffleFix",
     "package": "com.rufwao.photoshufflefix",
-    "version": "0.1.0~beta1",
-    "file": "com.rufwao.photoshufflefix_0.1.0~beta1_iphoneos-arm64.deb",
-    "sha256": "40ea1ccdc04bf7149567e3470ebf764ecdb61bc389361237b4841f3608ca2c2c",
-    "source_commit": "61de6fce84c202f5ff3748ee225098fe5fcbb23e"
+    "version": "0.1.0~beta2",
+    "file": "com.rufwao.photoshufflefix_0.1.0~beta2_iphoneos-arm64.deb",
+    "sha256": "0931963e5249f0d94122fec6c2c370939b3527d1771058e5cd8cb6e178a385b9",
+    "source_commit": "01d889de3b3b585495bb1d616ad3f93424349261"
   }
 ]
