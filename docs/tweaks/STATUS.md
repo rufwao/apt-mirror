@@ -1,13 +1,13 @@
 # 現在の進捗・検証記録
 
-更新: 2027-01-02。基準はDockFit 0.1.0 / CCExit 0.1.3。
+更新: 2027-01-02。基準はDockFit 0.1.0 / CCExit 0.1.4。
 
 ## 公開済みビルド
 
 | 名前 | Package | バージョン | ソースcommit |
 |---|---|---|---|
 | DockFit | com.rufwao.dockfit | 0.1.0 | 430754b85070cd005cc0aa618f38562138d3bcc9 |
-| CCExit | com.rufwao.ccexit | 0.1.3 | 909e166ed51ae31b82673ca0a7d71b55eb64fd4b |
+| CCExit | com.rufwao.ccexit | 0.1.4 | 0346f53c6f6f73ef0db87c54216f55e0e59df188 |
 
 DockFit SHA256: `16a4b33c7f5fdb1e75de69bb14aa5298c28ffe69974f0025969061b36e96ff09`
 CCExit 0.1.2 SHA256: `d6fdb552a0aa4ad556387ab52fed4b28595a5597bf135c915f2da951ea280fa5`
@@ -51,3 +51,5 @@ CCExit 0.1.2 SHA256: `d6fdb552a0aa4ad556387ab52fed4b28595a5597bf135c915f2da951ea
 
 ## 0.1.4: 実機ログに基づく背景判定（未実機検証）
 2027-01-02、0.1.3の実機ログでQuickCC2のpresent caller=SBBarSwipeAffordanceViewController、list=QC2ListViewController、window=SBControlCenterWindowを確認。背景タップ/スワイプはhit=UIControl、panel=UIView、outside=0、hard=1、scroll=0、dimmer=0、tap=0 pan=0となり、明確に独自の判定で拒否していた。実機ログの生データは非公開。0.1.4はQC2ListViewController内の大きな無関係なアクションを持たないUIControl背景のみを受理。実際のスクロール面・セルは除外。システムジェスチャーwindowのホームバー開始も専用に観測し、キャンセル時も上方向の閾値に達した場合に限り閉じる。既存ログ共有と設定は維持。診断には背景候補のアクション名・分類を追加。実機試験待ち。
+
+0.1.4の[ビルド／保存](https://github.com/rufwao/apt-mirror/actions/runs/53296164275)成功。67ホスト論理assert。2027-01-02 21:32 JST以降、公開manifest・Packages・実ダウンロードDEBのSHA256 `8d794006e3badd6eb872401cb0f5718ede9842336d9e496f2618036116802473` の一致、iOS rootlessパッケージと診断共有ボタンの同梱、DockFitの従来ハッシュ維持を確認。QuickCC2実機での動作は未確認。
