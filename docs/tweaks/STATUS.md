@@ -1,0 +1,38 @@
+# 現在の進捗・検証記録
+
+更新: 2027-01-02。基準はDockFit 0.1.0 / CCExit 0.1.1。
+
+## 公開済みビルド
+
+| 名前 | Package | バージョン | ソースcommit |
+|---|---|---|---|
+| DockFit | com.rufwao.dockfit | 0.1.0 | 430754b85070cd005cc0aa618f38562138d3bcc9 |
+| CCExit | com.rufwao.ccexit | 0.1.1 | 86b35140b2bbe2b918b4e2cf5378e0e058f8c80b |
+
+DockFit SHA256: `16a4b33c7f5fdb1e75de69bb14aa5298c28ffe69974f0025969061b36e96ff09`
+CCExit SHA256: `6c19e66897c859ef64cb6f8a4ccb2860082d9763cafc2b85c9768f4b95a0191c`
+0.1.1の[ビルド](https://github.com/rufwao/apt-mirror/actions/runs/53219248077)成功、41個のホスト論理assert、arm64/arm64e、SpringBoard filter、DEBコントロール・設定plistを確認。公開APT manifest・Packages・実ダウンロードのSHA一致を確認。DockFitの実際に配布したDEBは前版とバイト単位で同一。成功したソースcommitはmanifestに記録される。
+
+## 実機による経緯（2027-01-02）
+| 版 | DockFit | CCExit |
+|---|---|---|
+| 0.1.0~poc1 | Atriaの2段ドック背景が追従したが余白が狭い。 | 動作しなかった。 |
+| ~poc2 | 余白を20/18ptに増量して改善。下端とページドットの重なりあり。 | 明るさ、音量、通信系で動作。音楽・集中モード・Homeで不足。純正閉鎖は遅かった。 |
+| ~poc3 | 下端の枠外突出が解消。Search pillのブラーとの重なりが残った。 | 音楽・集中モード等が改善。非アニメ閉鎖は速過ぎ。Home詳細では独自タップが働かず純正の遅い閉鎖となった。 |
+| ~poc4 | Search付近の素材検出が過剰で上部背景が小さくなり、アイコンがはみ出した。 | 一部Home改善。純正アニメ10倍速を試したが速過ぎ、詳細→通常→閉鎖の二段階が見えていた。 |
+| 0.1.0 | 上端余白の下限、画面境界、ネイティブ背景の維持で良好な評価。 | 160ms直接フェードがほぼ完璧と評価。マイホームの空白タップのみ一段戻るだけの問題。 |
+| 0.1.1 | 0.1.0の配布バイナリをそのまま保持。 | ネイティブ設定画面を追加。Home空白判定と一度の閉鎖再試行を加えたが、マイホームでの問題は実機で再現したまま。現状で受容。 |
+
+設定画面の同梱・キー・既定値はDEB検査で確認済み。実機での設定各項目の保存・即時反映・全CC項目の網羅的な回帰テストは未確認。上表の現物フィードバックを超えた保証はしない。
+
+## 今後の候補（新規依頼があった場合のみ）
+- **Home通常画面の直接閉鎖**: 現状は修正保留。断定できる根本原因はない。以下に調査方針を記載。
+- DockFitの設定UI（自動/手動、余白、幅・高さ、位置）: 構想のみ、既存plistで指定可。UXは今の自動調整を初期値として保つ。
+- 実機で挙動の差異が判明した場合だけ、具体的な再現に基づいて狭く修正する。
+
+## Homeを将来再調査する際の最短ルート
+1. 0.1.1にてマイホームの空白タップを1回、Hue accessory詳細の空白タップを1回、純正スライダー操作を1回比較。ログを必要最小限採取する。具体的な部屋名・アクセサリ名・スクリーンショット・生ログは公開リポジトリに置かない。
+2. 既存の `tap accepted/rejected ... expanded= ... presented= ... hit= ... outside= ... interactive= ... blank= ... hard= ... homeBlank=...`、`blank tap observed before native gesture`、`direct CC exit fade`、`calling full dismissAnimated:NO`、`presentation state`、`nested dismissal remained visible` を時系列で比較。
+3. 受け付けていないなら、タッチ所属window・Home controllerの展開状態・実際のヒット階層が既存の判定に合うかを確認する。受理しているなら、native側の階層遷移と full dismiss 呼出しの順序、state=0/3、トークン・watchdogの挙動を確認する。推測で大量のクラスを無条件許可しない。
+4. 以前ログで `HUQuickControlNavigationController` / `HUQuickControlCollectionView` / `HUQuickControlContainerView` がHome詳細で観測された。普通のHome画面は異なる経路の可能性があり、確証なし。 `HUGridServiceCellTextView` は実セルであり閉鎖除外が正しい。過去にはネイティブstate=3が独自pan閾値到達より前に発生した。
+5. 修正前に既存の良い挙動、誤操作抑止、フェードと解除処理を回帰確認。ログ不足なら新たな部分的な診断のみを提案する。現行版で許容済みのため自動で追加開発する必要はない。
