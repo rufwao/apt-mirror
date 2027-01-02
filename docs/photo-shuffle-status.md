@@ -1,0 +1,17 @@
+# PhotoShuffleFix — physical-device verification and handoff
+
+## Current release
+- 0.1.0~beta2, package `com.rufwao.photoshufflefix`. Source commit `01d889de3b3b585495bb1d616ad3f93424349261`. Build run 53262375289 succeeded; public Packages and DEB verified: SHA256 `0931963e5249f0d94122fec6c2c370939b3527d1771058e5cd8cb6e178a385b9`. DockFit and CCExit unaffected.
+- Actual device OS is iOS 16.1.1 (diagnostic report), rootless. Injection in PhotosPosterProvider, preferences bundle, diagnostic export and selection hook are confirmed on the physical device. This status supersedes the README's build-time unverified wording. No new release or rebuild is needed for this documentation.
+
+## Test outcomes (2027-01-02)
+- Beta1 established real native pool size 45, tap frequency 1, hourly configuration frequency 3, verified selectors. Native tap events advance, but returning from a Focus-linked fixed wallpaper resets the event counter to zero and reproduces the same initial photo order (a shuffled-looking fixed sequence). All beta1 test selection logs remained observe; no randomization had been confirmed.
+- Beta2 verified Settings -> PhotoShuffleFix -> diagnostic view -> system share sheet exported the report without terminal/Filza. Settings Randomize=yes and provider Loaded=yes, Hooked=yes, Active=yes, Eligible=yes, LogWriteOK=yes. The actual provider extension bundle/executable matches the filter. The report found the log via its exact relative path in PluginKitPlugin, not the global log.
+- Ten consecutive Tap selections, followed by Focus/DND switch to fixed wallpaper and back, then ten more taps. 21 chosen candidates (including the selection on Focus return), 21 confirmed selectedByTweak=1, 21 unique photo ordinals. The already displayed initial photo was tracked as well, so seen progressed from 1 to 22 of 45. After the Focus return event counter reset to zero but seen continued from 11 to 12 and beyond. Fixed wallpaper took native fallback (not shuffle configuration). No history persistence warning was observed. This proves the requested behavior over the observed sequence, not that a full cycle or reboot was exercised.
+- Hourly is the intended daily configuration; Tap was chosen for rapid test only. Hourly timer firing itself, full cycle rollover, longer-term history across provider/device restarts, and multiple concurrent renderers remain untested. If user reports anomalies, analyze one new shared diagnostic report before considering a change; no repeated manual file searches or command pasting.
+
+## Constraints for future development
+- Preserve the native wallpaper pairing, Focus-specific fixed wallpaper, widgets, crop and native schedule. Keep exact executable filter and fail-safe native selection. Do not reset the user's wallpaper or history casually.
+- Maintain native Settings diagnostic view and sharing in every future build. Logs can be shared even with no readable provider log. Prefer Settings report over Filza or terminal. No network diagnostics; no raw logs, screenshots or personal identifiers in this public repository.
+- Retain generation-based settings synchronization: CFPreferences, stateful Darwin notify and provider-local settings file. Do not regress to only cross-sandbox CFPreferences. If new report shows conflicting settings, inspect generation and provider state.
+- Prefer the existing independent workflow and manifest. Test host logic, CI package contents, public SHA; distinguish physical device behavior from build verification. Do not touch the other tweaks or mirrors.
