@@ -20,24 +20,6 @@
       "source_archive": "https://github.com/Tonwalter888/YouMod/archive/4be85ed50ab99635d8a68bb17518dbfbf371b58a.tar.gz"
     },
     {
-      "name": "EeveeSpotify Reincarnated",
-      "package": "com.eevee.spotify",
-      "architecture": "iphoneos-arm64",
-      "upstream_version": "7.6.0",
-      "product_version": "7.6.0",
-      "version": "7.6.0",
-      "source_repo": "SideloadLabs/EeveeSpotifyReincarnated",
-      "source_commit": "741d761624f18db948d0f7fff11d8681d6712b31",
-      "deployment_commit": "7.6.0",
-      "original_sha256": "d7df42da1dbb50ca17153af822999efd8ae89532756f260ac921642d268b6291",
-      "published_sha256": "d7df42da1dbb50ca17153af822999efd8ae89532756f260ac921642d268b6291",
-      "file": "debs/com.eevee.spotify_7.6.0_iphoneos-arm64.deb",
-      "metadata_repaired": false,
-      "license_file": "com.eevee.spotify-LICENSE.txt",
-      "source_url": "https://github.com/SideloadLabs/EeveeSpotifyReincarnated/tree/741d761624f18db948d0f7fff11d8681d6712b31",
-      "source_archive": "https://github.com/SideloadLabs/EeveeSpotifyReincarnated/archive/741d761624f18db948d0f7fff11d8681d6712b31.tar.gz"
-    },
-    {
       "name": "DockFit",
       "package": "com.rufwao.dockfit",
       "architecture": "iphoneos-arm64",
