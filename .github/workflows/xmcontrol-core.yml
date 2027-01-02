@@ -1,0 +1,17 @@
+name: XMControl host core
+on:
+  push:
+    paths: ['xmcontrol/core/**', 'xmcontrol/tests/**', '.github/workflows/xmcontrol-core.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test bounded Sony protocol framing, battery and CC transition logic
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-pointer xmcontrol/core/xm_core.c xmcontrol/tests/test_core.c -o /tmp/xmcontrol-test
+          /tmp/xmcontrol-test

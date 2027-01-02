@@ -1,0 +1,4 @@
+# Status
+2027-01-02: user approved functional design incl. one CC module, actual battery, separate wind color, tap to reconnect, native style menu, separate battery/status/sync preferences, default 10min, connect-only mode read, device test log sharing. Source investigation confirms Sonitus MIT code, documented battery and mode commands, not real-device validated. First integration PoC planned; no DEB or runtime test yet. Next: pure protocol/state core and tests, then instrumented rootless PoC including preferences report and CC/widget boundary probes. No claim of completed functionality until on-device verification.
+
+Host protocol core (framing, strict known battery response types, CC transition decisions) and independent CI workflow prepared. Host CI pending. iOS broker/UI/Preferences/widget adapter not implemented yet.
