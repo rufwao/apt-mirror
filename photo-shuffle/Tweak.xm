@@ -5,6 +5,9 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <dlfcn.h>
 #include "ShuffleLogic.h"
+#include "DiagnosticState.h"
+#import <notify.h>
+#include <time.h>
 
 static NSString *const PSFDomain=@"com.rufwao.photoshufflefix";
 static BOOL PSFDiagnostics=YES, PSFActive=NO;
@@ -16,6 +19,19 @@ static NSString *PSFPath;
 static NSUInteger PSFLogCount=0;
 static BOOL PSFHooked=NO;
 static CFAbsoluteTime PSFLastPrefs=0;
+static int PSFDiagToken=-1, PSFPrefToken=-1;
+static uint64_t PSFPrefGeneration=0;
+static NSString *PSFDir(void);
+static uint32_t PSFDiagFlags=0;
+static void PSFState(uint32_t set, uint32_t clear) {
+    @synchronized(@"com.rufwao.photoshufflefix.state.lock") {
+        PSFDiagFlags=(PSFDiagFlags & ~clear) | set;
+        if(PSFDiagToken>=0) {
+            notify_set_state(PSFDiagToken,psf_diag_pack((uint32_t)time(NULL),PSFDiagFlags));
+            notify_post(PSF_DIAG_NAME);
+        }
+    }
+}
 
 static id PSFObject(id obj,NSString *name) {
     if(!obj)return nil;
@@ -65,8 +81,32 @@ static void PSFReadPrefs(BOOL force) {
         NSDictionary *file=[NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.rufwao.photoshufflefix.plist"]?:@{};
         id active=CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("Randomize"),(__bridge CFStringRef)PSFDomain))?:file[@"Randomize"];
         id diag=CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("Diagnostics"),(__bridge CFStringRef)PSFDomain))?:file[@"Diagnostics"];
-        PSFActive=[active respondsToSelector:@selector(boolValue)]?[active boolValue]:NO;
-        PSFDiagnostics=[diag respondsToSelector:@selector(boolValue)]?[diag boolValue]:YES;
+        id gen=CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("Generation"),(__bridge CFStringRef)PSFDomain))?:file[@"Generation"];
+        uint64_t generation=[gen respondsToSelector:@selector(unsignedLongLongValue)]?[gen unsignedLongLongValue]:0;
+        BOOL newActive=[active respondsToSelector:@selector(boolValue)]?[active boolValue]:NO;
+        BOOL newDiag=[diag respondsToSelector:@selector(boolValue)]?[diag boolValue]:YES;
+        NSString *dir=PSFDir();
+        NSString *prefsPath=[dir stringByAppendingPathComponent:@"settings.plist"];
+        NSDictionary *local=prefsPath?[NSDictionary dictionaryWithContentsOfFile:prefsPath]:nil;
+        uint64_t localGeneration=[local[@"Generation"] unsignedLongLongValue];
+        if(localGeneration>generation) {
+            generation=localGeneration;newActive=[local[@"Randomize"] boolValue];newDiag=[local[@"Diagnostics"] boolValue];
+        }
+        uint64_t state=0;
+        if(PSFPrefToken>=0 && notify_get_state(PSFPrefToken,&state)==NOTIFY_STATUS_OK &&
+            (psf_pref_flags(state)&PSF_P_VALID) && psf_pref_generation(state)>=generation) {
+            generation=psf_pref_generation(state);
+            newActive=(psf_pref_flags(state)&PSF_P_ACTIVE)!=0;newDiag=(psf_pref_flags(state)&PSF_P_DIAG)!=0;
+        }
+        // A stale global read must not undo a newer setting received over notify.
+        if(generation>=PSFPrefGeneration){
+            PSFActive=newActive;PSFDiagnostics=newDiag;PSFPrefGeneration=generation;
+            if(generation>localGeneration && prefsPath &&
+               [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL]){
+               [@{@"Generation":@(generation),@"Randomize":@(newActive),@"Diagnostics":@(newDiag)} writeToFile:prefsPath atomically:YES];
+            }
+        }
+        PSFState((PSFActive?PSF_D_ACTIVE:0)|(PSFDiagnostics?PSF_D_ENABLED:0),PSF_D_ACTIVE|PSF_D_ENABLED);
     }
 }
 static void PSFPrefsChanged(CFNotificationCenterRef center,void *observer,CFStringRef name,const void *obj,CFDictionaryRef userInfo) {
@@ -92,8 +132,8 @@ static void PSFLog(NSString *msg) {
         // Prefer a convenient mobile log when the extension's sandbox allows it.
         NSString *dir=@"/var/mobile/Library/Logs";
         if(![fm isWritableFileAtPath:dir])dir=PSFDir();
-        if(!dir)return;
-        if(![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL])return;
+        if(!dir){PSFState(PSF_D_LOG_FAILED,0);return;}
+        if(![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL]){PSFState(PSF_D_LOG_FAILED,0);return;}
         NSString *path=[dir stringByAppendingPathComponent:@"PhotoShuffleFix.log"];
         if([[[fm attributesOfItemAtPath:path error:NULL] objectForKey:NSFileSize] unsignedLongLongValue]>65536)
             [fm removeItemAtPath:path error:NULL];
@@ -106,10 +146,11 @@ static void PSFLog(NSString *msg) {
             if(fallback&&[fm createDirectoryAtPath:fallback withIntermediateDirectories:YES attributes:nil error:NULL]){
                 NSString *f=[fallback stringByAppendingPathComponent:@"PhotoShuffleFix.log"];
                 if([[[fm attributesOfItemAtPath:f error:NULL] objectForKey:NSFileSize] unsignedLongLongValue]>65536) [fm removeItemAtPath:f error:NULL];
-                if(![fm fileExistsAtPath:f])[d writeToFile:f atomically:YES];
-                else @try {NSFileHandle *handle=[NSFileHandle fileHandleForWritingAtPath:f];[handle seekToEndOfFile];[handle writeData:d];[handle closeFile];} @catch(__unused NSException *e){}
+                if(![fm fileExistsAtPath:f])wrote=[d writeToFile:f atomically:YES];
+                else @try {NSFileHandle *handle=[NSFileHandle fileHandleForWritingAtPath:f];[handle seekToEndOfFile];[handle writeData:d];[handle closeFile];wrote=YES;} @catch(__unused NSException *e){}
             }
         }
+        PSFState(wrote?PSF_D_LOG_OK:PSF_D_LOG_FAILED,0);
     });
 }
 static void PSFLoadHistory(void) {
@@ -208,10 +249,12 @@ static void PSFConfirm(id controller,NSDictionary *info) {
 }
 static id PSFChoose(id controller,id native) {
     PSFReadPrefs(NO);
+    PSFState(PSF_D_EVENT,0);
     NSString *why=nil; NSDictionary *info=PSFInfo(controller,&why);
     if(!info){PSFLog([NSString stringWithFormat:@"next: native fallback (%@)",why?:@"unknown"]);return native;}
     NSArray *keys=info[@"keys"], *items=info[@"items"];
     NSString *nativeKey=PSFKey(native);if(!nativeKey||![keys containsObject:nativeKey]){PSFLog(@"next: native choice not in configured pool; unchanged");return native;}
+    PSFState(PSF_D_ELIGIBLE,0);
     PSFLog([NSString stringWithFormat:@"next: eligible set=%lu event=%@ count=%lu native=%lu current=%lu frequency=%@ type=%@ mode=%@",(unsigned long)PSFAlias(info),info[@"counter"],(unsigned long)keys.count,(unsigned long)PSFOrdinal(keys,nativeKey),(unsigned long)PSFOrdinal(keys,PSFKey(PSFObject(controller,@"currentPosterMedia"))),info[@"frequency"],info[@"type"],PSFActive?@"randomize":@"observe"]);
     if(!PSFActive)return native;
     PSFConfirm(controller,info);
@@ -259,15 +302,19 @@ static void PSFTryInstall(void) {
     method_getReturnType(next,nextRet,sizeof(nextRet));method_getReturnType(update,updateRet,sizeof(updateRet));
     if(method_getNumberOfArguments(next)!=2||method_getNumberOfArguments(update)!=2||
        nextRet[0]!='@'||updateRet[0]!='v'){PSFLog(@"unknown runtime signature; no hook installed");return;}
-    %init(PhotoShuffleFix); PSFHooked=YES;PSFLog(@"PhotoShuffleFix beta1 hooked verified runtime selectors");
+    %init(PhotoShuffleFix); PSFHooked=YES; PSFState(PSF_D_HOOKED,0); PSFLog(@"PhotoShuffleFix beta2 hooked verified runtime selectors");
 }
 %ctor {
     if(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion!=16)return;
     NSString *process=NSProcessInfo.processInfo.processName;
     NSString *bundle=NSBundle.mainBundle.bundleIdentifier;
     if(![process isEqualToString:@"PhotosPosterProvider"]&&![bundle isEqualToString:@"com.apple.PhotosUIPrivate.PhotosPosterProvider"])return;
+    int t=-1;
+    if(notify_register_check(PSF_DIAG_NAME,&t)==NOTIFY_STATUS_OK)PSFDiagToken=t;
+    t=-1;if(notify_register_check(PSF_PREF_NAME,&t)==NOTIFY_STATUS_OK)PSFPrefToken=t;
+    PSFState(PSF_D_LOADED,0);
     PSFReadPrefs(YES);
-    PSFLog(@"PhotoShuffleFix beta1 loaded in PhotosPosterProvider");
+    PSFLog(@"PhotoShuffleFix beta2 loaded in PhotosPosterProvider");
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),&PSFLock,PSFPrefsChanged,
         CFSTR("com.rufwao.photoshufflefix/preferences.changed"),NULL,CFNotificationSuspensionBehaviorDeliverImmediately);
     PSFTryInstall();

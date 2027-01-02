@@ -1,7 +1,15 @@
 #include "../ShuffleLogic.h"
+#include "../DiagnosticState.h"
 #include <assert.h>
 #include <stdio.h>
 int main(void) {
+    uint64_t packed=psf_diag_pack(1800000000u, PSF_D_LOADED|PSF_D_HOOKED|PSF_D_LOG_FAILED);
+    assert(psf_diag_seconds(packed)==1800000000u);
+    assert(psf_diag_flags(packed)==(PSF_D_LOADED|PSF_D_HOOKED|PSF_D_LOG_FAILED));
+    assert(psf_diag_seconds(psf_diag_pack(UINT32_MAX,0))==UINT32_MAX);
+    uint64_t prefs=psf_pref_pack(1800000000123ULL,PSF_P_VALID|PSF_P_ACTIVE);
+    assert(psf_pref_generation(prefs)==1800000000123ULL);
+    assert(psf_pref_flags(prefs)==(PSF_P_VALID|PSF_P_ACTIVE));
     bool seen[PSF_MAX_MEDIA]={0}, reset=false;
     size_t candidates[PSF_MAX_MEDIA];
     assert(psf_candidates(seen,0,PSF_NO_INDEX,candidates,&reset)==0);

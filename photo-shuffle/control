@@ -1,6 +1,6 @@
 Package: com.rufwao.photoshufflefix
 Name: PhotoShuffleFix
-Version: 0.1.0~beta1
+Version: 0.1.0~beta2
 Architecture: iphoneos-arm64
 Description: Native photo-shuffle diagnostics and non-repeating random selection for iOS 16 rootless. Observe-only by default.
 Maintainer: rufwao
