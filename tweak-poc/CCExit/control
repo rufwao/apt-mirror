@@ -1,8 +1,8 @@
 Package: com.rufwao.ccexit
 Name: CCExit
-Version: 0.1.1
+Version: 0.1.2
 Architecture: iphoneos-arm64
-Description: iOS 16 rootless SpringBoard tweak; early release. Direct animated full Control Center dismissal, including Home.
+Description: iOS 16 rootless SpringBoard tweak; early release. Direct animated full Control Center dismissal, including QuickCC2 list compatibility.
 Maintainer: rufwao
 Author: rufwao
 Section: Tweaks

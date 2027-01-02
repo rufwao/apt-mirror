@@ -68,3 +68,9 @@ static inline double pf_cc_fade_seconds(double ms) {
  if(!isfinite(ms)) return .16;
  return fmin(500,fmax(50,ms))/1000;
 }
+
+// A verified QuickCC2 list allows taps only outside its panel or on bare
+// non-interactive backgrounds; row/scroll/control interactions always win.
+static inline bool pf_cc_quick_blank(bool hard,bool scroll,bool outside,bool bare,bool interactive) {
+ return !hard&&!scroll&&!interactive&&(outside||bare);
+}

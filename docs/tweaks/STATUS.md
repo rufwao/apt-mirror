@@ -36,3 +36,9 @@ CCExit SHA256: `6c19e66897c859ef64cb6f8a4ccb2860082d9763cafc2b85c9768f4b95a0191c
 3. 受け付けていないなら、タッチ所属window・Home controllerの展開状態・実際のヒット階層が既存の判定に合うかを確認する。受理しているなら、native側の階層遷移と full dismiss 呼出しの順序、state=0/3、トークン・watchdogの挙動を確認する。推測で大量のクラスを無条件許可しない。
 4. 以前ログで `HUQuickControlNavigationController` / `HUQuickControlCollectionView` / `HUQuickControlContainerView` がHome詳細で観測された。普通のHome画面は異なる経路の可能性があり、確証なし。 `HUGridServiceCellTextView` は実セルであり閉鎖除外が正しい。過去にはネイティブstate=3が独自pan閾値到達より前に発生した。
 5. 修正前に既存の良い挙動、誤操作抑止、フェードと解除処理を回帰確認。ログ不足なら新たな部分的な診断のみを提案する。現行版で許容済みのため自動で追加開発する必要はない。
+
+## CCExit 0.1.2: QuickCC2互換性（実機未確認）
+- 2027-01-02: QuickCC2のWi-Fi/Bluetooth一覧で空白タップ・下端スワイプの双方が一段戻るだけと実機報告。
+- 公式配布のQuickCC2 2.0.1 rootless DEBのハッシュを照合し、バイナリのクラス名 QC2ListViewController とUIKitのpresentation/dismissal APIを確認。実際のwindow・遷移順は未確認。
+- 確認済みクラスのみを識別し、一覧操作を除外した上で短い従来フェードの後に、残存する一覧を非アニメで解除してからCCを閉じる。最大1回の追加呼び出しとwatchdogを設ける。既存設定を維持。
+- 実機検証: Wi-Fi/Bluetoothそれぞれ空白タップ・下端スワイプ、項目選択、リストのスクロールと更新、標準CCの再表示。ビルド/公開の成否はActionsとmanifestで確認する。Homeの既知残件には今回触れない。
