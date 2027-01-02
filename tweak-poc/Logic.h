@@ -85,3 +85,10 @@ static inline bool pf_cc_quick_surface(bool hard,bool scroll,bool outside,bool b
 static inline bool pf_cc_quick_pan_start(bool hard,bool scroll,double distanceFromBottom) {
  return !hard&&isfinite(distanceFromBottom)&&distanceFromBottom>=0&&distanceFromBottom<=(scroll?20:40);
 }
+
+// A plain UIControl is only a QuickCC2 dismiss backdrop if it is large,
+// list-owned (direct or known close action), and outside actual scroll content.
+// Do not override an unrelated control action.
+static inline bool pf_cc_quick_backdrop(bool large,bool direct,bool closeAction,bool otherAction,bool inScroll) {
+ return large&&!inScroll&&!otherAction&&(direct||closeAction);
+}

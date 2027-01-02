@@ -14,7 +14,7 @@ cc -std=c11 -Wall -Wextra -Werror tweak-poc/tests/test_logic.c -lm -o /tmp/tweak
 python3 -m py_compile tweak-poc/ci/verify.py sync.py
 ```
 
-4. `tweak-poc/ci/verify.py` の版アサートを更新する（現状DockFit 0.1.0、CCExit 0.1.3の固定値）。今はDockFitに関して既存manifestのDEBをそのまま採用する特別処理がある。**将来DockFitを更新する場合はその分岐を意図的に改修し、新たにビルドしたDockFitを検証・採用すること。** CCExitのみの更新では既存DockFitハッシュとsource_commitを維持する。逆にDockだけの更新ならCCExitを維持する設計へ整理する。変更のないバイナリを同じversionで上書きしない。
+4. `tweak-poc/ci/verify.py` の版アサートを更新する（現状DockFit 0.1.0、CCExit 0.1.4の固定値）。今はDockFitに関して既存manifestのDEBをそのまま採用する特別処理がある。**将来DockFitを更新する場合はその分岐を意図的に改修し、新たにビルドしたDockFitを検証・採用すること。** CCExitのみの更新では既存DockFitハッシュとsource_commitを維持する。逆にDockだけの更新ならCCExitを維持する設計へ整理する。変更のないバイナリを同じversionで上書きしない。
 5. macOSで個別に `gmake -C tweak-poc/DockFit package FINALPACKAGE=1` と `gmake -C tweak-poc/CCExit package FINALPACKAGE=1`。パッケージ出力先には古いビルドを混在させない。CIで `python3 tweak-poc/ci/verify.py` により名前・ID・版・architecture・実ファイル・filter・lipo・otool・設定plistを検証する（CIは `GITHUB_SHA` を用いる）。
 6. 対象変更を1コミットでmainへ安全に反映する。GitHub Actionsが自動起動。途中で失敗ならログに基づき修正し、成功済みの配布を上書きしない。コミット前に関係ないファイル・私的情報が含まれていないことをdiffで確認する。
 

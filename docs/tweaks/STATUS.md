@@ -48,3 +48,6 @@ CCExit 0.1.2 SHA256: `d6fdb552a0aa4ad556387ab52fed4b28595a5597bf135c915f2da951ea
 0.1.2の実機報告（1/2 20:54 JST）：空白タップはまだ全閉鎖しない。上向きスワイプは閉じるが遅い純正アニメーション。現状の認識が実際のQuickCC2タッチ配送に追随していない可能性があるため、0.1.3では正確なクラスをUIKitのpresent時に記録しSpringBoardのイベント入口とCC windowで観測する。既存のジェスチャーは非QuickCC2のみに維持し、認識したリストの背景・下端に限定、実セル/スクロールを除外。設定から診断ログの表示・更新・共有を可能にする。実座標・Wi-Fi SSID・機器名・画面内容は記録しない。ビルド後、実機で検証する。
 
 0.1.3の[ビルド](https://github.com/rufwao/apt-mirror/actions/runs/53294033134)・[同期](https://github.com/rufwao/apt-mirror/actions/runs/53294680145)成功。60ホスト論理assert、arm64/arm64e・設定bundle/Root.plist・診断画面/共有ボタンの同梱、公開manifest・Packages・実ダウンロードDEB SHA256 `ac5899e7fbaec0179ed05aaeb3201c3afc34ee6a13a8b6e590431da943ce7a71` の一致、DockFitハッシュ維持を確認。ユーザーへ公開を通知済み。実機のQuickCC2操作・PreferenceLoader画面の表示は未確認。
+
+## 0.1.4: 実機ログに基づく背景判定（未実機検証）
+2027-01-02、0.1.3の実機ログでQuickCC2のpresent caller=SBBarSwipeAffordanceViewController、list=QC2ListViewController、window=SBControlCenterWindowを確認。背景タップ/スワイプはhit=UIControl、panel=UIView、outside=0、hard=1、scroll=0、dimmer=0、tap=0 pan=0となり、明確に独自の判定で拒否していた。実機ログの生データは非公開。0.1.4はQC2ListViewController内の大きな無関係なアクションを持たないUIControl背景のみを受理。実際のスクロール面・セルは除外。システムジェスチャーwindowのホームバー開始も専用に観測し、キャンセル時も上方向の閾値に達した場合に限り閉じる。既存ログ共有と設定は維持。診断には背景候補のアクション名・分類を追加。実機試験待ち。

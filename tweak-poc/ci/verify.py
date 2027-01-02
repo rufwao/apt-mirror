@@ -13,7 +13,7 @@ for name in ("DockFit","CCExit"):
     pkg="com.rufwao."+name.lower()
     assert field("Package")==pkg and field("Architecture")=="iphoneos-arm64" and field("Name")==name
     ver=field("Version")
-    assert ver=={"DockFit":"0.1.0","CCExit":"0.1.3"}[name],ver
+    assert ver=={"DockFit":"0.1.0","CCExit":"0.1.4"}[name],ver
     if name=="DockFit":
         entry=previous[name]
         assert entry["version"]==ver

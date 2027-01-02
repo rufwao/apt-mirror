@@ -64,5 +64,12 @@ int main(void) {
  assert(!pf_cc_quick_pan_start(false,true,21));
  assert(!pf_cc_quick_pan_start(true,false,1));
  assert(!pf_cc_quick_pan_start(false,false,NAN));
- puts("DockFit geometry + CCExit gesture/animation: 60 assertions passed");
+ assert(pf_cc_quick_backdrop(true,true,true,false,false));
+ assert(pf_cc_quick_backdrop(true,true,false,false,false));
+ assert(pf_cc_quick_backdrop(true,false,true,false,false));
+ assert(!pf_cc_quick_backdrop(true,false,false,false,false));
+ assert(!pf_cc_quick_backdrop(false,true,true,false,false));
+ assert(!pf_cc_quick_backdrop(true,true,true,true,false));
+ assert(!pf_cc_quick_backdrop(true,true,true,false,true));
+ puts("DockFit geometry + CCExit gesture/animation: 67 assertions passed");
 }

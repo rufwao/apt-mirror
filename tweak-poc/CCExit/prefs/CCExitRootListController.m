@@ -19,7 +19,7 @@ static NSDictionary *CCSettings(void) {
  return settings;
 }
 static NSString *CCExitReport(void) {
- NSMutableString *out=[NSMutableString stringWithFormat:@"CCExit 0.1.3\niOS %@\nReport: %@\n",UIDevice.currentDevice.systemVersion,[NSDate date]];
+ NSMutableString *out=[NSMutableString stringWithFormat:@"CCExit 0.1.4\niOS %@\nReport: %@\n",UIDevice.currentDevice.systemVersion,[NSDate date]];
  NSDictionary *settings=CCSettings();
  [out appendFormat:@"Settings: Enabled=%@ Tap=%@ Swipe=%@ FadeMilliseconds=%@ NoAnimation=%@ Diagnostics=%@\n",settings[@"Enabled"],settings[@"TapEnabled"],settings[@"SwipeEnabled"],settings[@"FadeMilliseconds"],settings[@"NoAnimation"],settings[@"Diagnostics"]];
  NSString *path=@"/var/mobile/Library/Logs/CCExit.log";
