@@ -33,4 +33,4 @@ Atriaはすでに2段アイコンを表示し、操作可能だった。問題�
 0.1.2の実機ではタップが全閉鎖せず、スワイプは遅い。確認済み QC2ListViewController のpresentを追跡し、SpringBoard sendEventで別windowを含むタッチを観測する。CC windowの観測も併用し、同一beginは重複させない。UIKit dimming surfaceと実操作を区別する。既存のCC処理はそのまま。設定は宣言plistから既存PhotoShuffleFixと同形のPreferences bundleへ移行し、同じdomain/key/default/Darwin通知を保つ。ログは設定内に表示し、一時テキストを共有シートに渡す。生ログは公開しない。実機動作は未検証。
 
 ## D7: 実機で判明したUIControl背景 (0.1.4)
-0.1.3で正確なmodal追跡とログ共有が実際に機能した。QuickCC2の空白がUIControlとして返り、全面UIViewの内側であるため既存のdim判定もoutside判定も通らなかった。汎用hard-controlの除外を全解除せず、QC2ListViewController内の大きなplain UIControl、直接の背景または既知close action、他actionなし、スクロール領域外という条件のみを許可する。system gesture windowからのホームバーの上方向運動も同じ閾値で観測し、正規のタップ・セル・引っ張り更新を尊重する。実機確認までは暫定。
+0.1.3で正確なmodal追跡とログ共有が実際に機能した。QuickCC2の空白がUIControlとして返り、全面UIViewの内側であるため既存のdim判定もoutside判定も通らなかった。汎用hard-controlの除外を全解除せず、QC2ListViewController内の大きなplain UIControl、直接の背景または既知close action、他actionなし、スクロール領域外という条件のみを許可する。system gesture windowからのホームバーの上方向運動も同じ閾値で観測し、正規のタップ・セル・引っ張り更新を尊重する。2027-01-02 22:03 JST、iPhone 13 / iOS 16.1.1 rootlessで0.1.4が完全に動作したとの利用者報告を受け、QuickCC2修正を受入済みとした。0.1.4を回帰確認の基準にする。操作ごとの検証資料は未受領のため全機能・全機種の保証ではない。詳細はSTATUS。
