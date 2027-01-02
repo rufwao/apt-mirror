@@ -64,7 +64,7 @@ static NSString *batteryText(NSDictionary *s,NSString *k){
   UIStackView *windRow=[UIStackView new];windRow.axis=UILayoutConstraintAxisHorizontal;windRow.alignment=UIStackViewAlignmentCenter;UILabel *wl=[UILabel new];wl.text=@"自動風ノイズ低減";wl.font=[UIFont systemFontOfSize:14];[windRow addArrangedSubview:wl];
   self.wind=[UISwitch new];self.wind.onTintColor=UIColor.systemPurpleColor;[self.wind addTarget:self action:@selector(windChanged) forControlEvents:UIControlEventValueChanged];[windRow addArrangedSubview:self.wind];[self.panel addArrangedSubview:windRow];
   self.refresh=[UIButton buttonWithType:UIButtonTypeSystem];[self.refresh setTitle:@"↻  バッテリーを更新" forState:UIControlStateNormal];self.refresh.titleLabel.font=[UIFont systemFontOfSize:14];[self.refresh addTarget:self action:@selector(refreshNow) forControlEvents:UIControlEventTouchUpInside];[self.panel addArrangedSubview:self.refresh];
-  self.note=[UILabel new];self.note.font=[UIFont systemFontOfSize:10];self.note.textAlignment=NSTextAlignmentCenter;self.note.textColor=UIColor.secondaryLabelColor;self.note.text=@"初回検証版・モード変更は準備中";[self.panel addArrangedSubview:self.note];
+  self.note=[UILabel new];self.note.font=[UIFont systemFontOfSize:10];self.note.textAlignment=NSTextAlignmentCenter;self.note.textColor=UIColor.secondaryLabelColor;self.note.text=@"状態確認中";[self.panel addArrangedSubview:self.note];
   [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(redraw) name:@"XMControlStateUpdated" object:nil];[self redraw];
 }
 -(void)dealloc{[[NSNotificationCenter defaultCenter] removeObserver:self];}
@@ -76,14 +76,15 @@ static NSString *batteryText(NSDictionary *s,NSString *k){
     NSDictionary *s=XMReadSnapshot()?:@{};NSDictionary *settings=XMSettings();
     NSInteger m=s[@"mode"]?[s[@"mode"] integerValue]:XM_MODE_UNKNOWN;
     self.collapsed.hidden=self.expanded;self.panel.hidden=!self.expanded;
-    self.collapsed.backgroundColor=colorFor(m);
+    self.collapsed.backgroundColor=[colorFor(m) colorWithAlphaComponent:([s[@"modeConfirmed"] boolValue]||m==XM_DISCONNECTED||m==XM_CONNECTING)?1.0:0.65];
     self.collapsed.layer.cornerRadius=16;self.collapsed.tintColor=m==XM_TRANSPARENCY?UIColor.blackColor:UIColor.whiteColor;
     UIImage *im=[UIImage systemImageNamed:glyphFor(m) withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightSemibold]];[self.collapsed setImage:im forState:UIControlStateNormal];
     self.collapsed.enabled=[settings[@"Enabled"] boolValue]&&[settings[@"CCEnabled"] boolValue];
     self.battery.hidden=![settings[@"ShowBattery"] boolValue];self.battery.text=[NSString stringWithFormat:@"L %@   R %@   Case %@",batteryText(s,@"left"),batteryText(s,@"right"),batteryText(s,@"case")];
     self.refresh.hidden=![settings[@"ShowRefresh"] boolValue];
-    for(UIButton *b in self.choices){BOOL picked=(b.tag==m)||(b.tag==XM_NC&&m==XM_WIND);b.backgroundColor=picked?colorFor(m):UIColor.tertiarySystemFillColor;b.layer.cornerRadius=12;b.tintColor=picked&&m==XM_TRANSPARENCY?UIColor.blackColor:UIColor.labelColor;b.enabled=NO;}
-    self.wind.enabled=NO;self.wind.on=m==XM_WIND; // Read-only first pass; do not pretend a write succeeded.
+    for(UIButton *b in self.choices){BOOL picked=(b.tag==m)||(b.tag==XM_NC&&m==XM_WIND);b.backgroundColor=picked?colorFor(m):UIColor.tertiarySystemFillColor;b.layer.cornerRadius=12;b.tintColor=picked&&m==XM_TRANSPARENCY?UIColor.blackColor:UIColor.labelColor;b.enabled=[settings[@"Enabled"] boolValue]&&[settings[@"CCEnabled"] boolValue]&&[settings[@"EnableProbe"] boolValue]&&[s[@"routeReady"] boolValue];}
+    self.wind.enabled=NO;self.wind.on=m==XM_WIND; // Wind writes need runtime capability/layout confirmation.
+    self.note.text=![settings[@"EnableProbe"] boolValue]?@"設定で実機検証を有効にしてください":![s[@"connected"] boolValue]?@"未接続":![s[@"routeReady"] boolValue]?@"Sonitusの操作経路未確認":![s[@"modeConfirmed"] boolValue]?@"モード確認待ち":@"風低減の切替は検証待ち";
 }
 -(void)tap{invoke(@"tap",nil);[self redraw];}
 -(void)select:(UIButton *)b{invoke(@"select:",@(b.tag));}

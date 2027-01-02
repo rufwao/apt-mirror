@@ -68,7 +68,7 @@ NSString *XMReport(void){
     [r appendFormat:@"SpringBoard probe: %@\nWidget probe: %@\n",XMReadSignal(XM_SB_DIAG),XMReadSignal(XM_WIDGET_DIAG)];
     NSDictionary *s=XMReadSnapshot();
     // Fixed-key allowlist: never include device identity, path or raw protocol contents.
-    if(s){for(NSString *k in @[@"schema",@"generation",@"timestamp",@"connected",@"mode",@"modeConfirmed",@"protocolSet",@"left",@"right",@"case",@"leftTime",@"rightTime",@"caseTime",@"sessionCount",@"sessionMilliseconds",@"tx",@"rx",@"timeouts",@"lastError",@"widgetEntries",@"widgetGeneration"]){
+    if(s){for(NSString *k in @[@"schema",@"generation",@"timestamp",@"connected",@"mode",@"modeConfirmed",@"routeReady",@"protocolSet",@"left",@"right",@"case",@"leftTime",@"rightTime",@"caseTime",@"sessionCount",@"sessionMilliseconds",@"tx",@"rx",@"timeouts",@"lastError",@"widgetEntries",@"widgetGeneration"]){
         id v=s[k];if([v isKindOfClass:NSNumber.class]||[v isKindOfClass:NSDate.class])[r appendFormat:@"%@=%@\n",k,v];
     }}else [r appendString:@"Battery snapshot: unavailable; not proof of process injection failure.\n"];
     [r appendString:@"--- Local sanitized diagnostic events ---\n"];

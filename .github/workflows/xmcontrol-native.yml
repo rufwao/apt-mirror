@@ -52,7 +52,7 @@ jobs:
           test -f "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"
           test -f "$root/PreferenceLoader/Preferences/XMControl.plist"
           for bin in "$root/MobileSubstrate/DynamicLibraries/XMControl.dylib" "$root/ControlCenter/Bundles/XMControlModule.bundle/XMControlModule" "$root/PreferenceBundles/XMControlPrefs.bundle/XMControlPrefs"; do
-            lipo -verify_arch arm64 arm64e "$bin"
+            lipo "$bin" -verify_arch arm64 arm64e
             otool -L "$bin"
           done
           plutil -lint "$root/MobileSubstrate/DynamicLibraries/XMControl.plist" "$root/ControlCenter/Bundles/XMControlModule.bundle/Info.plist" "$root/PreferenceBundles/XMControlPrefs.bundle/Root.plist"

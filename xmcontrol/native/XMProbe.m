@@ -27,6 +27,28 @@ static EAAccessory *XMAccessory(void){
       if(a.connected&&XMName(a.name)&&([a.protocolStrings containsObject:@"jp.co.sony.songpal.mdr.link2"]||[a.protocolStrings containsObject:@"jp.co.sony.songpal.mdr.link"]))[matches addObject:a];
     return matches.count==1?matches.firstObject:nil;
 }
+// iOS 16.0 AVFCore headers list these contexts and outputDevice(s).
+// Never change the system route. Require the same EAAccessory identity as Sonitus.
+static id XMRoute(void){
+    EAAccessory *a=XMAccessory();if(!a)return nil;
+    NSString *mac=XMObjectCall(a,NSSelectorFromString(@"macAddress"));
+    if(![mac isKindOfClass:NSString.class]||mac.length<11)return nil;
+    Class c=NSClassFromString(@"AVOutputContext");
+    for(NSString *key in @[@"sharedSystemAudioContext",@"sharedAudioPresentationOutputContext",@"defaultSharedOutputContext"]){
+        id context=XMObjectCall(c,NSSelectorFromString(key));if(!context)continue;
+        NSMutableArray *devices=[XMArray(XMObjectCall(context,NSSelectorFromString(@"outputDevices"))) mutableCopy];
+        id primary=XMObjectCall(context,NSSelectorFromString(@"outputDevice"));if(primary&&![devices containsObject:primary])[devices insertObject:primary atIndex:0];
+        for(id d in devices){
+            if(!XMName(XMObjectCall(d,NSSelectorFromString(@"name"))))continue;
+            NSString *identity=XMObjectCall(d,NSSelectorFromString(@"ID"));
+            if(![identity isKindOfClass:NSString.class]||![identity containsString:mac])continue;
+            NSArray *available=XMArray(XMObjectCall(d,NSSelectorFromString(@"availableBluetoothListeningModes")));
+            if(![available containsObject:@"AVOutputDeviceBluetoothListeningModeActiveNoiseCancellation"]||
+                ![available containsObject:@"AVOutputDeviceBluetoothListeningModeAudioTransparency"])continue;
+            return d;
+        }
+    }return nil;
+}
 static BOOL XMSonitusIdle(void){
     Class c=NSClassFromString(@"SessionController");if(!c)return NO;
     id session=XMObjectCall(c,NSSelectorFromString(@"sharedController"));
@@ -47,6 +69,13 @@ static BOOL XMSonitusIdle(void){
 @property(nonatomic) BOOL ack,reply;
 @property(nonatomic) unsigned protocolSet;
 @property(nonatomic) NSUInteger ticket;
+@property(nonatomic) NSUInteger writeGeneration;
+@property(nonatomic) NSTimeInterval lastWrite;
+@property(nonatomic) BOOL modeReadNeeded;
+@property(nonatomic) BOOL batteryOnly;
+@property(nonatomic) BOOL caseNeeded;
+@property(nonatomic) NSInteger timerToken;
+@property(nonatomic,strong) dispatch_source_t batteryTimer;
 +(instancetype)shared;
 -(void)refresh;
 -(void)close:(NSInteger)reason;
@@ -57,6 +86,9 @@ static BOOL XMSonitusIdle(void){
 -(void)select:(NSNumber *)mode;
 -(void)publish;
 -(void)refreshConnection;
+-(void)reconfigureTimer;
+-(void)refreshBatteryOnly;
+-(void)refreshModeAfterWrite:(NSUInteger)generation attempt:(NSUInteger)attempt;
 @end
 @implementation XMControlBroker
 +(instancetype)shared{static XMControlBroker *b;static dispatch_once_t once;dispatch_once(&once,^{b=[self new];b.snapshot=[@{@"schema":@1,@"generation":@0,@"mode":@(XM_MODE_UNKNOWN),@"modeConfirmed":@NO,@"sessionCount":@0,@"sessionMilliseconds":@0,@"tx":@0,@"rx":@0,@"timeouts":@0} mutableCopy];});return b;}
@@ -68,9 +100,11 @@ static BOOL XMSonitusIdle(void){
 -(void)refreshConnection{
     BOOL connected=XMAccessory()!=nil;BOOL before=[self.snapshot[@"connected"] boolValue];
     self.snapshot[@"connected"]=@(connected);
-    if(!connected){if([self.snapshot[@"mode"] integerValue]!=XM_CONNECTING)self.snapshot[@"mode"]=@(XM_DISCONNECTED);self.snapshot[@"modeConfirmed"]=@NO;if(self.session)[self close:2];}
-    else if(!before||[self.snapshot[@"mode"] integerValue]==XM_DISCONNECTED){self.snapshot[@"mode"]=@(XM_MODE_UNKNOWN);self.snapshot[@"modeConfirmed"]=@NO;}
+    self.snapshot[@"routeReady"]=@(connected&&XMRoute()!=nil);
+    if(!connected){self.modeReadNeeded=YES;self.caseNeeded=YES;if([self.snapshot[@"mode"] integerValue]!=XM_CONNECTING)self.snapshot[@"mode"]=@(XM_DISCONNECTED);self.snapshot[@"modeConfirmed"]=@NO;if(self.session)[self close:2];}
+    else if(!before||[self.snapshot[@"mode"] integerValue]==XM_DISCONNECTED){self.snapshot[@"mode"]=@(XM_MODE_UNKNOWN);self.snapshot[@"modeConfirmed"]=@NO;self.modeReadNeeded=YES;self.caseNeeded=YES;}
     [self publish];
+    if(before!=connected){[self reconfigureTimer];if(connected&&[XMSettings()[@"EnableProbe"] boolValue])dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{[self refresh];});}
 }
 -(void)flush{
     NSOutputStream *stream=self.session.outputStream;
@@ -87,7 +121,13 @@ static BOOL XMSonitusIdle(void){
 }
 -(void)queryBytes:(const uint8_t *)p length:(NSUInteger)n{[self.queries addObject:[NSData dataWithBytes:p length:n]];}
 -(void)refresh{
-    if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self refresh];});return;}
+    if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self refresh];});return;}if(self.session)return;
+    self.batteryOnly=NO;self.caseNeeded=YES;
+    [self startProbe];
+}
+-(void)refreshBatteryOnly{if(self.session)return;self.batteryOnly=YES;self.caseNeeded=NO;[self startProbe];}
+-(void)startProbe{
+    if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self startProbe];});return;}
     NSDictionary *p=XMSettings();if(![p[@"Enabled"] boolValue]||![p[@"EnableProbe"] boolValue]){XMRecord(@"broker",@"probe-disabled",1);return;}
     if(self.session){XMRecord(@"broker",@"probe-already-open",1);return;}
     EAAccessory *a=XMAccessory();if(!a){[self refreshConnection];XMRecord(@"broker",@"target-not-connected",1);return;}
@@ -123,6 +163,11 @@ static BOOL XMSonitusIdle(void){
     [self enqueueType:XM_ACK seq:(uint8_t)(f->seq^1) payload:[NSData data]];
     if(!self.session||!f->length)return;
     XMRecord(@"broker",@"response-command",f->data[0]);XMRecord(@"broker",@"response-length",f->length);
+    // Only known numeric battery/mode fields; never log device model/firmware/identifiers or opaque frames.
+    if(f->length>=2&&f->length<=12&&
+       (f->data[0]==0x67||f->data[0]==0x69||f->data[0]==0x11||f->data[0]==0x13||f->data[0]==0x23||f->data[0]==0x25)){
+        for(size_t i=1;i<f->length;i++)XMRecord(@"broker",[NSString stringWithFormat:@"reply-field-%u-%lu",f->data[0],(unsigned long)i],f->data[i]);
+    }
     const uint8_t *q=self.current.bytes;if(!q||self.current.length!=2)return;
     if(q[0]==0&&f->data[0]==1&&f->length>=2){self.reply=YES;}
     if(q[0]==6&&f->data[0]==7&&f->length>=3){
@@ -136,8 +181,8 @@ static BOOL XMSonitusIdle(void){
             }
             uint8_t cmd=self.protocolSet==1?0x10:0x22;
             if(lr||lrThreshold){uint8_t a[]={cmd,lr?1:9};[self queryBytes:a length:2];}
-            if(cs||csThreshold){uint8_t a[]={cmd,cs?2:10};[self queryBytes:a length:2];}
-            if(nc){uint8_t a[]={0x66,nc};[self queryBytes:a length:2];}
+            if((!self.batteryOnly||self.caseNeeded)&&(cs||csThreshold)){uint8_t a[]={cmd,cs?2:10};[self queryBytes:a length:2];}
+            if(nc&&(!self.batteryOnly||self.modeReadNeeded)){uint8_t a[]={0x66,nc};[self queryBytes:a length:2];}
             self.reply=YES;
         }
     }
@@ -146,7 +191,7 @@ static BOOL XMSonitusIdle(void){
         NSDate *now=[NSDate date];
         if((b.mask&XM_LEFT)&&b.left.status==XM_BAT_VALUE){self.snapshot[@"left"]=@(b.left.level);self.snapshot[@"leftTime"]=now;}
         if((b.mask&XM_RIGHT)&&b.right.status==XM_BAT_VALUE){self.snapshot[@"right"]=@(b.right.level);self.snapshot[@"rightTime"]=now;}
-        if((b.mask&XM_CASE)&&b.case_battery.status==XM_BAT_VALUE){self.snapshot[@"case"]=@(b.case_battery.level);self.snapshot[@"caseTime"]=now;}
+        if((b.mask&XM_CASE)&&b.case_battery.status==XM_BAT_VALUE){self.caseNeeded=NO;self.snapshot[@"case"]=@(b.case_battery.level);self.snapshot[@"caseTime"]=now;}
         [self publish];
     }
     if((q[0]==0x10||q[0]==0x22)&&f->length>=2&&f->data[1]==q[1]&&f->data[0]==(q[0]==0x10?0x11:0x23))self.reply=YES;
@@ -160,7 +205,7 @@ static BOOL XMSonitusIdle(void){
         }else if(self.protocolSet==2&&(f->data[1]==0x15||f->data[1]==0x16||f->data[1]==0x17)&&(f->length==7||f->length==8)){
             if(f->data[3]==0)m=XM_OFF;else if(f->data[3]==1&&f->data[4]==1)m=XM_TRANSPARENCY;else if(f->data[3]==1&&f->data[4]==0)m=(f->data[1]==0x16&&f->length==8&&f->data[5]==1)?XM_WIND:XM_NC;
         }
-        if(m!=XM_MODE_UNKNOWN){self.snapshot[@"mode"]=@(m);self.snapshot[@"modeConfirmed"]=@YES;[self publish];}
+        if(m!=XM_MODE_UNKNOWN){self.modeReadNeeded=NO;self.snapshot[@"mode"]=@(m);self.snapshot[@"modeConfirmed"]=@YES;[self publish];}
         if(q[0]==0x66&&f->data[0]==0x67&&f->data[1]==q[1])self.reply=YES;
     }
     if(self.ack&&self.reply){self.seq^=1;[self advance];}
@@ -181,7 +226,7 @@ static BOOL XMSonitusIdle(void){
 }
 -(void)tap{
     if(![XMSettings()[@"CCEnabled"] boolValue]||![XMSettings()[@"Enabled"] boolValue])return;
-    if(self.session)return;
+    if(self.session){NSInteger m=[self.snapshot[@"mode"] integerValue];if(m==XM_NC||m==XM_WIND||m==XM_OFF||m==XM_TRANSPARENCY)[self close:9];else return;}
     [self refreshConnection];xm_action a=xm_short_press((xm_mode)[self.snapshot[@"mode"] integerValue],false,false);
     if(a==XM_ACT_CONNECT){
       id mgr=XMObjectCall(NSClassFromString(@"BluetoothManager"),NSSelectorFromString(@"sharedInstance"));
@@ -196,19 +241,105 @@ static BOOL XMSonitusIdle(void){
     else if(a==XM_ACT_TRANSPARENCY)[self select:@(XM_TRANSPARENCY)];
 }
 -(void)select:(NSNumber *)n{
-    if(self.session||!XMAccessory()||![XMSettings()[@"Enabled"] boolValue]||![XMSettings()[@"CCEnabled"] boolValue])return;
-    // Initial device PoC does not guess a private setter/route or write unvalidated Sony mode packets.
-    // Read-only capability and state checks must be completed before enabling this path.
-    XMRecord(@"broker",@"mode-write-not-enabled",n.integerValue);
+    if(!XMAccessory()||![XMSettings()[@"Enabled"] boolValue]||![XMSettings()[@"CCEnabled"] boolValue])return;
+    if(self.session)[self close:9];
+    if(![XMSettings()[@"EnableProbe"] boolValue])return;
+    NSInteger m=n.integerValue;NSString *value=nil;
+    if(m==XM_NC)value=@"AVOutputDeviceBluetoothListeningModeActiveNoiseCancellation";
+    else if(m==XM_TRANSPARENCY)value=@"AVOutputDeviceBluetoothListeningModeAudioTransparency";
+    else if(m==XM_OFF)value=@"AVOutputDeviceBluetoothListeningModeNormal";
+    if(!value){XMRecord(@"broker",@"wind-write-capability-unverified",m);return;}
+    if(NSProcessInfo.processInfo.systemUptime-self.lastWrite<0.5)return;
+    id route=XMRoute();SEL sel=NSSelectorFromString(@"setCurrentBluetoothListeningMode:error:");
+    NSMethodSignature *sig=[route methodSignatureForSelector:sel];
+    if(!route||!sig||sig.numberOfArguments!=4||sig.methodReturnLength!=1||
+      !(sig.methodReturnType[0]=='B'||sig.methodReturnType[0]=='c')||[sig getArgumentTypeAtIndex:2][0]!='@'||[sig getArgumentTypeAtIndex:3][0]!='^'){
+        XMRecord(@"broker",@"route-setter-unavailable",1);return;
+    }
+    if(![XMArray(XMObjectCall(route,NSSelectorFromString(@"availableBluetoothListeningModes"))) containsObject:value])return;
+    if(!XMSonitusIdle()&&(self.lastWrite==0||NSProcessInfo.processInfo.systemUptime-self.lastWrite>12)){XMRecord(@"broker",@"sonitus-busy",1);return;}
+    self.lastWrite=NSProcessInfo.processInfo.systemUptime;
+    // Route through the same AVOutputDevice selector used by existing Sonitus.
+    // YES indicates the hook accepted the request, not physical confirmation.
+    BOOL accepted=NO;
+    @try{NSError *__autoreleasing error=nil;accepted=((BOOL(*)(id,SEL,id,NSError *__autoreleasing *))objc_msgSend)(route,sel,value,&error);}@catch(__unused NSException *ex){}
+    XMRecord(@"broker",@"sonitus-mode-request",m);XMRecord(@"broker",@"sonitus-mode-accepted",accepted);
+    if(accepted){self.snapshot[@"mode"]=@(m);self.snapshot[@"modeConfirmed"]=@NO;self.modeReadNeeded=YES;[self publish];
+      UISelectionFeedbackGenerator *g=[UISelectionFeedbackGenerator new];[g selectionChanged];[self refreshModeAfterWrite:++self.writeGeneration attempt:0];}
+    else {self.modeReadNeeded=YES;self.snapshot[@"modeConfirmed"]=@NO;[self publish];[self refreshModeAfterWrite:++self.writeGeneration attempt:0];}
+ }
+-(void)refreshModeAfterWrite:(NSUInteger)generation attempt:(NSUInteger)attempt{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(attempt?3:11)*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if(generation!=self.writeGeneration||!XMAccessory()||![XMSettings()[@"EnableProbe"] boolValue])return;
+        if(!XMSonitusIdle()){if(attempt<2)[self refreshModeAfterWrite:generation attempt:attempt+1];else XMRecord(@"broker",@"mode-readback-busy",1);return;}
+        self.batteryOnly=YES;self.caseNeeded=NO;self.modeReadNeeded=YES;[self startProbe];
+    });
+}
+-(void)reconfigureTimer{
+    if(self.batteryTimer){dispatch_source_cancel(self.batteryTimer);self.batteryTimer=nil;}
+    NSDictionary *p=XMSettings();NSUInteger mins=[p[@"IntervalMinutes"] unsignedIntegerValue];
+    if(![p[@"Enabled"] boolValue]||![p[@"EnableProbe"] boolValue]||!mins||!XMAccessory())return;
+    self.batteryTimer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());if(!self.batteryTimer)return;
+    dispatch_source_set_timer(self.batteryTimer,dispatch_time(DISPATCH_TIME_NOW,mins*60*NSEC_PER_SEC),mins*60*NSEC_PER_SEC,10*NSEC_PER_SEC);
+    __weak XMControlBroker *weakSelf=self;
+    dispatch_source_set_event_handler(self.batteryTimer,^{XMControlBroker *b=weakSelf;if(!b||!XMAccessory()){[b reconfigureTimer];return;}if(!b.session)[b refreshBatteryOnly];});dispatch_resume(self.batteryTimer);
 }
 @end
+// Widget display only, using the iOS 16.0 BCBatteryDevice runtime surface;
+// no change is made to the source list or its existing device objects.
+@interface NSObject (XMBatterySurface)
++(id)batteryDeviceWithIdentifier:(id)i vendor:(NSInteger)v productIdentifier:(NSInteger)p parts:(NSUInteger)parts matchIdentifier:(id)m;
+-(NSInteger)vendor;-(NSInteger)productIdentifier;-(NSUInteger)accessoryCategory;-(NSInteger)transportType;
+-(void)setName:(NSString *)v;-(void)setPercentCharge:(NSInteger)v;-(void)setConnected:(BOOL)v;
+-(void)setAccessoryCategory:(NSUInteger)v;-(void)setTransportType:(NSInteger)v;
+-(void)setApproximatesPercentCharge:(BOOL)v;
+@end
+static id (*XMOriginalDevices)(id,SEL);
+static id XMDisplayDevice(id base,NSString *suffix,NSNumber *charge,BOOL stale){
+    if(![charge isKindOfClass:NSNumber.class]||charge.integerValue<0||charge.integerValue>100)return nil;
+    Class c=NSClassFromString(@"BCBatteryDevice");
+    SEL f=@selector(batteryDeviceWithIdentifier:vendor:productIdentifier:parts:matchIdentifier:);
+    NSMethodSignature *sig=[c methodSignatureForSelector:f];
+    if(!sig||sig.numberOfArguments!=7||sig.methodReturnType[0]!='@'||![base respondsToSelector:@selector(vendor)]||![base respondsToSelector:@selector(productIdentifier)])return nil;
+    @try{
+        NSString *key=[@"com.rufwao.xmcontrol.display." stringByAppendingString:suffix];
+        id item=[c batteryDeviceWithIdentifier:key vendor:[base vendor] productIdentifier:[base productIdentifier] parts:0 matchIdentifier:key];
+        if(!item||item==base||![item respondsToSelector:@selector(setName:)]||![item respondsToSelector:@selector(setPercentCharge:)]||![item respondsToSelector:@selector(setConnected:)])return nil;
+        [item setName:[NSString stringWithFormat:@"XM4 %@%@",suffix,stale?@"*":@""]];[item setPercentCharge:charge.integerValue];[item setConnected:YES];
+        if([item respondsToSelector:@selector(setAccessoryCategory:)]&&[base respondsToSelector:@selector(accessoryCategory)])[item setAccessoryCategory:[base accessoryCategory]];
+        if([item respondsToSelector:@selector(setTransportType:)]&&[base respondsToSelector:@selector(transportType)])[item setTransportType:[base transportType]];
+        if(stale&&[item respondsToSelector:@selector(setApproximatesPercentCharge:)])[item setApproximatesPercentCharge:YES];
+        return item;
+    }@catch(__unused NSException *e){return nil;}
+}
+static id XMWidgetDevices(id self,SEL selector){
+    id original=XMOriginalDevices(self,selector);
+    NSDictionary *p=XMSettings();NSDictionary *s=XMReadSnapshot();uint32_t flags=1|2|8|32;
+    if(s)flags|=16;
+    if(![original isKindOfClass:NSArray.class]||![p[@"Enabled"] boolValue]||![p[@"WidgetEnabled"] boolValue]||![p[@"EnableProbe"] boolValue]||![s[@"connected"] boolValue]){XMSignal(XM_WIDGET_DIAG,flags);return original;}
+    NSArray *old=original;id target=nil;NSUInteger count=0;
+    for(id d in old){if(XMName(XMObjectCall(d,NSSelectorFromString(@"name")))){target=d;count++;}}
+    if(count!=1){XMSignal(XM_WIDGET_DIAG,flags);return original;}flags|=64;
+    NSMutableArray *items=[NSMutableArray array];NSArray *keys=@[@"left",@"right",@"case"];NSArray *labels=@[@"L",@"R",@"Case"];
+    for(NSUInteger i=0;i<keys.count;i++){
+        NSString *key=keys[i];NSDate *time=s[[key stringByAppendingString:@"Time"]];BOOL stale=![time isKindOfClass:NSDate.class]||-[time timeIntervalSinceNow]>1800;
+        id d=XMDisplayDevice(target,labels[i],s[key],stale);
+        if(!d&&i<2){XMSignal(XM_WIDGET_DIAG,flags);return original;}if(d)[items addObject:d];
+    }
+    if(items.count<2){XMSignal(XM_WIDGET_DIAG,flags);return original;}
+    NSMutableArray *out=[old mutableCopy];NSUInteger index=[out indexOfObjectIdenticalTo:target];if(index==NSNotFound)return original;
+    [out replaceObjectsInRange:NSMakeRange(index,1) withObjectsFromArray:items];flags|=128|((uint32_t)items.count<<16);XMSignal(XM_WIDGET_DIAG,flags);
+    return [out copy];
+}
 static void XMProbeWidget(void){
-    // Observe only: no synthetic devices or global battery mutations in initial build.
+    // Never hook BatteryCenter outside a tightly scoped Batteries extension process.
     dlopen("/System/Library/PrivateFrameworks/BatteryCenter.framework/BatteryCenter",RTLD_LAZY);
     uint32_t flags=1;
     Class c=NSClassFromString(@"BCBatteryDeviceController");if(c)flags|=2;
     if(class_getClassMethod(c,NSSelectorFromString(@"sharedInstance")))flags|=4;
-    if(class_getInstanceMethod(c,NSSelectorFromString(@"connectedDevices")))flags|=8;
+    SEL sel=NSSelectorFromString(@"connectedDevices");
+    Method method=class_getInstanceMethod(c,sel);
+    if(method){flags|=8;char *r=method_copyReturnType(method);if(r&&r[0]=='@'&&method_getNumberOfArguments(method)==2&&!XMOriginalDevices){XMOriginalDevices=(id(*)(id,SEL))method_setImplementation(method,(IMP)XMWidgetDevices);}if(r)free(r);}
     if(XMReadSnapshot())flags|=16;
     XMSignal(XM_WIDGET_DIAG,flags);
 }
@@ -217,6 +348,7 @@ __attribute__((constructor)) static void XMInitialize(void){
     if([p isEqualToString:@"SpringBoard"]){
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,1*NSEC_PER_SEC),dispatch_get_main_queue(),^{
             dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager",RTLD_LAZY);
+            dlopen("/System/Library/Frameworks/AVFoundation.framework/AVFoundation",RTLD_LAZY);
             uint32_t flags=1;if(NSClassFromString(@"SonyController"))flags|=2;
             if(NSClassFromString(@"SessionController"))flags|=4;if(NSClassFromString(@"BluetoothManager"))flags|=8;
             if(NSClassFromString(@"AVOutputDevice"))flags|=16;
@@ -225,7 +357,8 @@ __attribute__((constructor)) static void XMInitialize(void){
             [EAAccessoryManager.sharedAccessoryManager registerForLocalNotifications];
             [[NSNotificationCenter defaultCenter] addObserverForName:EAAccessoryDidConnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){[b refreshConnection];}];
             [[NSNotificationCenter defaultCenter] addObserverForName:EAAccessoryDidDisconnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n){[b refreshConnection];}];
-            static int token;notify_register_dispatch(XM_REFRESH_REQUEST,&token,dispatch_get_main_queue(),^(__unused int t){[b refresh];});
+            static int token,settingsToken;notify_register_dispatch(XM_REFRESH_REQUEST,&token,dispatch_get_main_queue(),^(__unused int t){[b refresh];});
+            notify_register_dispatch(XM_PREF_CHANGED,&settingsToken,dispatch_get_main_queue(),^(__unused int t){[b reconfigureTimer];[b refreshConnection];});
         });
     }else if([p isEqualToString:@"BatteriesWidgetExtension"]||[p isEqualToString:@"BatteriesAvocadoWidgetExtension"]){
         dispatch_async(dispatch_get_main_queue(),^{XMProbeWidget();});
