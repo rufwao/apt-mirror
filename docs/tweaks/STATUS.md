@@ -49,7 +49,9 @@ CCExit 0.1.2 SHA256: `d6fdb552a0aa4ad556387ab52fed4b28595a5597bf135c915f2da951ea
 
 0.1.3の[ビルド](https://github.com/rufwao/apt-mirror/actions/runs/53294033134)・[同期](https://github.com/rufwao/apt-mirror/actions/runs/53294680145)成功。60ホスト論理assert、arm64/arm64e・設定bundle/Root.plist・診断画面/共有ボタンの同梱、公開manifest・Packages・実ダウンロードDEB SHA256 `ac5899e7fbaec0179ed05aaeb3201c3afc34ee6a13a8b6e590431da943ce7a71` の一致、DockFitハッシュ維持を確認。ユーザーへ公開を通知済み。実機のQuickCC2操作・PreferenceLoader画面の表示は未確認。
 
-## 0.1.4: 実機ログに基づく背景判定（未実機検証）
-2027-01-02、0.1.3の実機ログでQuickCC2のpresent caller=SBBarSwipeAffordanceViewController、list=QC2ListViewController、window=SBControlCenterWindowを確認。背景タップ/スワイプはhit=UIControl、panel=UIView、outside=0、hard=1、scroll=0、dimmer=0、tap=0 pan=0となり、明確に独自の判定で拒否していた。実機ログの生データは非公開。0.1.4はQC2ListViewController内の大きな無関係なアクションを持たないUIControl背景のみを受理。実際のスクロール面・セルは除外。システムジェスチャーwindowのホームバー開始も専用に観測し、キャンセル時も上方向の閾値に達した場合に限り閉じる。既存ログ共有と設定は維持。診断には背景候補のアクション名・分類を追加。実機試験待ち。
+## 0.1.4: 実機ログに基づく背景判定（ユーザー実機確認済み）
+2027-01-02、0.1.3の実機ログでQuickCC2のpresent caller=SBBarSwipeAffordanceViewController、list=QC2ListViewController、window=SBControlCenterWindowを確認。背景タップ/スワイプはhit=UIControl、panel=UIView、outside=0、hard=1、scroll=0、dimmer=0、tap=0 pan=0となり、明確に独自の判定で拒否していた。実機ログの生データは非公開。0.1.4はQC2ListViewController内の大きな無関係なアクションを持たないUIControl背景のみを受理。実際のスクロール面・セルは除外。システムジェスチャーwindowのホームバー開始も専用に観測し、キャンセル時も上方向の閾値に達した場合に限り閉じる。既存ログ共有と設定は維持。診断には背景候補のアクション名・分類を追加。
 
-0.1.4の[ビルド／保存](https://github.com/rufwao/apt-mirror/actions/runs/53296164275)成功。67ホスト論理assert。2027-01-02 21:32 JST以降、公開manifest・Packages・実ダウンロードDEBのSHA256 `8d794006e3badd6eb872401cb0f5718ede9842336d9e496f2618036116802473` の一致、iOS rootlessパッケージと診断共有ボタンの同梱、DockFitの従来ハッシュ維持を確認。QuickCC2実機での動作は未確認。
+0.1.4の[ビルド／保存](https://github.com/rufwao/apt-mirror/actions/runs/53296164275)成功。67ホスト論理assert。2027-01-02 21:32 JST以降、公開manifest・Packages・実ダウンロードDEBのSHA256 `8d794006e3badd6eb872401cb0f5718ede9842336d9e496f2618036116802473` の一致、iOS rootlessパッケージと診断共有ボタンの同梱、DockFitの従来ハッシュ維持を確認。公開時点ではQuickCC2実機での動作は未確認だった。
+
+**実機結果（2027-01-02 22:03 JST）:** iPhone 13 / iOS 16.1.1 / Dopamine rootless、CCExit 0.1.4に更新した利用者から「完璧に動作した」と報告。直前のQuickCC2 Wi-Fi/Bluetooth一覧の閉鎖不具合に対する受入確認として解決扱いとし、今後の基準版を0.1.4とする。操作別の網羅的なテスト結果や新規ログは未受領であり、Home通常画面の旧残件や全機種の動作を新たに保証するものではない。現行の背景分類・早期入力観測・フェード・設定および共有診断を維持し、追加要望がなければ変更しない。
